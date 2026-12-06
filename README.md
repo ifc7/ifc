@@ -7,103 +7,191 @@
 
 One simple tool for all your API and Schema needs.
 
-Publish, discover, and share OpenAPI and JSON Schema interfaces on **[ifc7.dev](https://ifc7.dev)**.
+`ifc` manages OpenAPI and JSON Schema interfaces in your repository and on the **[ifc7.dev](https://ifc7.dev)** hub. It can:
+
+- **Version and publish** specifications: track spec files, commit revisions locally and push them to the hub.
+- **Consume** interfaces other people publish: track them by ref and fetch their revisions.
+- **Lint and govern** specifications offline, with the built-in ruleset, a local ruleset, or your organization's hub policy, gates and waivers.
+- **Detect breaking changes** between two versions of a specification.
+- **Generate a Go SDK** (models, a net/http server and a client) with the same generator the hub uses for published SDKs.
+- **Validate collections** (Arazzo, Postman, JSON Schema Test Suite, OpenCollection) the way the hub does.
+
+`lint`, `compare`, `generate` and `collection validate` work on plain file paths too, with no project and no login.
 
 ---
 
 # Installation
 
-Prebuilt binaries for Linux and macOS (amd64, arm64) are attached to each [GitHub release](https://github.com/ifc7/ifc/releases):
+Prebuilt binaries for Linux and macOS (amd64, arm64) are attached to each [GitHub release](https://github.com/ifc7/ifc/releases), named `ifc_<version>_<os>_<arch>.tar.gz`:
 
 ```bash
-version=0.1.0  # without the leading v
-curl -sSfL "https://github.com/ifc7/ifc/releases/download/v${version}/ifc_${version}_linux_amd64.tar.gz" | tar -xz ifc
+version=0.0.3  # the release to install, without the leading v
+os=linux       # or darwin
+arch=amd64     # or arm64
+curl -sSfL "https://github.com/ifc7/ifc/releases/download/v${version}/ifc_${version}_${os}_${arch}.tar.gz" | tar -xz ifc
+sudo mv ifc /usr/local/bin/
 ```
 
 Each release also has a `checksums.txt` (sha256) for the archives.
 
-Or, with Go 1.26.5 or later, `go install github.com/ifc7/ifc/cmd/ifc@latest`, or `make install` from a checkout, which builds and copies the `ifc` binary to your `$GOPATH/bin` directory.
+With Go 1.27.3 or later:
 
-### Releasing
+```bash
+go install github.com/ifc7/ifc/cmd/ifc@latest
+```
 
-Push a `v*` tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`). The Release workflow runs lint and tests, then [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`) builds the binaries and publishes the release. Check the config locally with `goreleaser release --snapshot --clean`.
+Or from a checkout, `make install` builds `bin/ifc` (with version information) and copies it to `$GOPATH/bin`.
+
+Check the installed version with `ifc --version`.
+
+### Shell completion
+
+`ifc completion bash|zsh|fish|powershell` prints a completion script. For example:
+
+```bash
+source <(ifc completion bash)          # current shell
+ifc completion zsh > "${fpath[1]}/_ifc" # zsh, permanently
+```
+
+Run `ifc completion <shell> --help` for the setup steps of each shell.
 
 ---
 
 # Quickstart
 
-1. At the root of your project run `ifc init`. This will:
-   - Create an `ifc.yaml` file defining the interfaces your project cares about
-   - Create a `.ifc` folder with `manifest.json` for local interface metadata and revisions
+### Publish your own interface
 
-2. Authenticate with the [ifc7.dev](https://ifc7.dev) hub:
-   `ifc login`
+```bash
+ifc init                              # writes ifc.yaml and .ifc/manifest.json
+ifc add api/openapi.yaml rest-api     # track a spec file as an owned interface (or: ifc scan)
+ifc lint                              # score every owned interface
+ifc commit --notes "First version"    # snapshot owned files into .ifc/manifest.json
+ifc login                             # browser device login to ifc7.dev
+ifc push                              # create the interface on the hub and upload revisions
+```
 
-3. Track a remote interface, for example:
-   `ifc use ifc7.dev/i/interface-7/rest-api`
+The first `ifc push` of an interface asks which owner (you or one of your organizations) it belongs to, then records its hub `ref` in `ifc.yaml`.
 
-4. Fetch tracked interfaces into the local manifest:
-   `ifc fetch`
+### Use someone else's interface
 
-   Revisions are stored in `.ifc/manifest.json`. For owned interfaces, write working-tree files from the fetched manifest with `ifc checkout`.
+```bash
+ifc use ifc7.dev/i/interface-7/rest-api   # or interface_<id>
+ifc fetch                                  # pull its revisions into .ifc/manifest.json
+```
 
-5. Own a local spec with `ifc add <path> <name>` (or `ifc scan` to find untracked files), then snapshot and publish:
-   `ifc commit && ifc push`
+### Work offline on any file
+
+```bash
+ifc lint path/to/spec.yaml
+ifc compare old.yaml new.yaml
+ifc generate path/to/openapi.yaml --module example.com/petstore
+ifc collection validate workflows.arazzo.yaml --interface path/to/openapi.yaml
+```
+
+---
+
+# Project files
+
+`ifc init` creates two things at the root of your repository.
+
+**`ifc.yaml`** lists the interfaces the project cares about:
+
+```yaml
+use:                                   # interfaces owned by someone else, read-only here
+  - ref: ifc7.dev/i/interface-7/rest-api
+own:                                   # interfaces this repository publishes
+  - name: rest-api                     # local name used by ifc commands
+    path: api/openapi.yaml             # the specification file
+    ref: ifc7.dev/i/my-org/rest-api    # set by the first ifc push
+```
+
+**`.ifc/manifest.json`** holds interface metadata and revisions (checksum and the base64 specification), written by `ifc commit` and `ifc fetch`. It can stay out of git: a missing manifest is treated as empty.
 
 ---
 
 # Commands
 
-Use `ifc --help` for detailed explanations of commands.
+Run `ifc <command> --help` for the full description of any command.
 
-`ifc init` - Create `ifc.yaml` and `.ifc/manifest.json` in the current directory.
+### Project and hub
 
-`ifc login` - Authenticate with the [ifc7.dev](https://ifc7.dev) hub.
+| Command | What it does |
+| --- | --- |
+| `ifc init` | Create `ifc.yaml` and `.ifc/manifest.json` in the current directory. Fails if `ifc.yaml` exists. |
+| `ifc login` | Authenticate with ifc7.dev through a browser device login. Works from any directory. Credentials are stored in your user config directory (`<config dir>/ifc/credentials.json`, e.g. `~/.config/ifc` on Linux, `~/Library/Application Support/ifc` on macOS). |
+| `ifc use <ref>` | Add a hub interface (`ifc7.dev/i/<owner>/<name>` or `interface_<id>`) to the `use` list. Needs a login. |
+| `ifc fetch` | Pull metadata and revisions for every `use` entry and every owned interface with a `ref` into the manifest. `--owned` fetches only owned interfaces. Needs a login or `IFC_TOKEN`. |
+| `ifc add <path> <name>` | Track a local OpenAPI or JSON Schema file as an owned interface. If the file does not exist, offers to create it. |
+| `ifc scan [path]` | Find OpenAPI and JSON Schema files (YAML or JSON) not yet in `ifc.yaml` and pick which to add. Skips `.git`, `node_modules`, `vendor` and similar directories. |
+| `ifc commit` | Snapshot every owned file into the manifest as its latest revision. May prompt for a description (new interfaces) or notes; `--notes` sets the notes for every revision. |
+| `ifc push [ref]` | Push committed owned interfaces (or just one) to the hub, creating any that have no `ref` yet. `--json` prints a report. |
+| `ifc status` | Show each owned interface as `clean`, `modified`, `new`, `missing` or `error` against the manifest. Local only. |
+| `ifc diff <name\|slug>` | Print a unified diff of an owned file against its latest manifest revision. Local only. |
+| `ifc checkout [name\|slug]...` | Write owned files from the latest manifest revision (after `ifc fetch`). Creates missing files and skips locally modified ones unless `--force`. |
 
-`ifc use <ref>` - Track a remote hub interface (`ifc7.dev/i/<owner>/<name>` or `interface_<id>`).
+### Specification tools
 
-`ifc fetch` - Pull tracked interfaces from the hub into `.ifc/manifest.json`. Requires login. `--owned` fetches only owned interfaces with a ref.
+| Command | What it does |
+| --- | --- |
+| `ifc lint [name\|path]...` | Lint specifications and print a 0-100 quality score; with no arguments, all owned interfaces. Can apply hub policy and gates; see [Governance](#governance). |
+| `ifc compare <before> <after>` | Run the default change detector and print whether the change is breaking. Both must be the same type (OpenAPI or JSON Schema). `-v` prints the raw change report. Breaking changes do not fail the command. |
+| `ifc generate <name\|path>` | Generate a Go SDK from an OpenAPI specification. See [Code generation](#code-generation). |
+| `ifc collection validate <file>` | Validate a collection offline. See [Collections](#collections). |
 
-`ifc add <path> <name>` - Track a local OpenAPI or JSON Schema file as an owned interface.
+Every `<name>` argument is an owned interface name from `ifc.yaml`; `lint`, `compare`, `generate` and `collection validate` also accept file paths.
 
-`ifc scan [path]` - Find untracked OpenAPI / JSON Schema files and add them as owned interfaces. Optional path limits the search to a subdirectory.
+The global `--non-interactive` flag makes any command fail instead of prompting.
 
-`ifc commit` - Record owned interface files into the local manifest. `--notes` sets the revision notes.
+---
 
-`ifc push [ref]` - Push committed owned interfaces to the hub. `--json` prints a machine-readable report.
+# Code generation
 
-`ifc status` - Show whether owned interface files differ from the local manifest.
-
-`ifc diff <name|slug>` - Print a unified diff of an owned interface file vs the latest revision in the local manifest.
-
-`ifc checkout [name|slug]...` - Update owned interface files on disk from the latest revision in the local manifest (use after `ifc fetch`; `--force` overwrites local edits).
-
-`ifc lint [name|path]...` - Lint owned interfaces or specification files and print their quality score. Add `--hub` to lint with the interface's governance policy on the hub, `--gate push|release` to also check the hub's gates, or `--ruleset <file>` to lint with a local ruleset. See [Governance](#governance).
-
-`ifc compare <before> <after>` - Compare two specifications for breaking changes with the default change-detector plugin.
-
-`ifc generate <name|path>` - Generate a Go SDK (models, a strict net/http server and a client) from an OpenAPI specification with the generator the hub uses. `-o` sets the output directory and `--module` writes a go.mod for that module path; without it the code drops into an existing module. JSON Schema and external `$ref`s are not supported yet.
-
-`ifc collection validate <file>` - Validate an Arazzo 1.0, Postman 2.1, JSON Schema Test Suite or OpenCollection 1.0 collection offline, with the same checks the hub runs when a collection version is created. Add `--interface <name|file>` to also check its operations against the bound specification (warnings), and `--strict` to fail on warnings too. Exits 2 when the collection has errors.
-
-## CI
-
-In CI, `ifc` reads its credentials and hub from the environment and never prompts:
+`ifc generate` builds a Go SDK from an OpenAPI specification with the default generator plugin (`openapi-go@v1`). It is the same generator, built on the [ifc7 fork of oapi-codegen](https://github.com/ifc7/oapi-codegen), that the hub uses for the SDKs of published releases, so local output matches what `go get` on a hub SDK gives you.
 
 ```bash
-export IFC_TOKEN=<ifc7 access token>   # used instead of `ifc login`; e.g. an agent token
-export IFC_HUB_URL=https://ifc7.dev    # optional; API at <IFC_HUB_URL>/api/v0/
-
-ifc fetch --owned --non-interactive
-ifc commit --non-interactive --notes "Describe the change"
-ifc push --non-interactive --json > result.json
+ifc generate rest-api                                   # owned interface → gen/<spec file name>/
+ifc generate api/openapi.yaml -o internal/api           # into a package of an existing module
+ifc generate api/openapi.yaml -o sdk --module example.com/acme/sdk --version v1.2.0
 ```
 
-- `.ifc/` can stay gitignored: a missing manifest is treated as empty.
-- `--non-interactive` is implied when `CI=true` or stdin is not a terminal. Owned interfaces without a `ref` are skipped with a warning; run `ifc push` interactively once to create them.
-- `ifc push --json` prints one report to stdout listing each owned interface with `status` `pushed`, `up_to_date`, `skipped`, `failed` or `not_attempted`. Messages go to stderr.
+It writes three files:
 
-## Governance
+| File | Contents |
+| --- | --- |
+| `types.gen.go` | models for the specification's schemas |
+| `server.gen.go` | a strict `net/http` server interface and handler |
+| `client.gen.go` | an HTTP client |
+
+| Flag | Meaning |
+| --- | --- |
+| `-o, --out <dir>` | Output directory. Default `gen/<spec file name>`. |
+| `--module <path>` | Write a `go.mod` for this module path, making the output a standalone module. Without it, the code is meant for a package inside an existing module: add the modules listed after the run to that module's `go.mod` (`go mod tidy` does it). |
+| `--package <name>` | Go package name. Default: from the output directory. |
+| `--version <v>` | Version recorded in the generated code. Default `v0.0.0`. |
+| `--lang <lang>` | SDK language. Only `go` so far. |
+
+JSON Schema interfaces and specifications with external `$ref`s are not supported yet.
+
+---
+
+# Collections
+
+`ifc collection validate <file>` validates a collection source file offline, with the same checks the hub runs when a collection version is created. Nothing is fetched: Arazzo source descriptions and remote `$ref`s are not loaded.
+
+| Format | Checks |
+| --- | --- |
+| `ARAZZO_1_0` | Arazzo 1.0 workflows, linted with Vacuum's recommended Arazzo rules |
+| `POSTMAN_2_1` | Postman Collection v2.1 |
+| `JSON_SCHEMA_TEST_SUITE` | JSON Schema Test Suite files; each test's data is checked against its schema |
+| `OPEN_COLLECTION_1_0` | OpenCollection 1.0, against the pinned OpenCollection schema |
+
+The format is detected from the file, or set with `--format`. `--interface <name|file>` binds the collection to a specification: Arazzo steps and Postman and OpenCollection requests are checked against its OpenAPI operations, and a test suite's schemas can `$ref` the interface schema by its `$id`. Those checks are warnings. `--strict` fails on warnings too, and `--json` prints a JSON report.
+
+Exits 0 when there are no errors, 2 when there are, and 1 for any other error.
+
+---
+
+# Governance
 
 `ifc lint` can reach the same pass or fail as the hub before you push:
 
@@ -122,27 +210,74 @@ ifc lint api/v0.yaml --baseline old.yaml --breaking block --fail-on warn --new-o
 | `--release-version <v>` | The version being released. Required with `--gate release`, for `breaking: requireMajor`. |
 | `--ruleset <file>` | Lint with a local OpenLint ruleset. ifc7 ruleset references in `extends` (`https://ifc7.dev/r/{owner}/{slug}/v{n}`) are fetched from the hub without credentials, so only public rulesets resolve. Not with `--hub` or `--gate`. |
 | `--baseline <file>\|none` | What breaking-change gates, `scope: new` gates and change-scoped rules (`x-ifc-scope: changed`) compare against. With `--hub` or `--gate` it defaults to the release the hub would use (the latest one, or for `--gate release` the highest one below `--release-version`), and to nothing otherwise. `--baseline-version` gives a file's version. |
-| `--fail-on <severity>`, `--min-score <n>`, `--breaking block\|requireMajor`, `--new-only` | Add one blocking gate named `cli`, with or without a hub policy. `--new-only` counts only findings not in the baseline. |
+| `--fail-on <severity>`, `--min-score <n>`, `--breaking block\|requireMajor`, `--new-only` | Add one blocking gate named `cli`, with or without a hub policy. `--fail-on` takes `error`, `warn`, `info` or `hint`. `--new-only` counts only findings not in the baseline. |
 | `--strict` | Fail on advisory gates too. |
+| `-v, --verbose` | Print the plugin's raw findings, waived and out-of-scope findings, and changes. |
 | `--json` | Print one report to stdout: `passed`, and per interface the policy, baseline, score, findings with their status (`open`, `waived`, `ignored`, `ignored-counted`), out-of-scope findings, changes and the gate outcome. |
 
 `ifc lint` exits with 0 when every interface was linted and no blocking gate failed, 2 when a gate blocked, and 1 for any other error. Without gates, a low score never fails it.
 
 The check itself is `pkg/governance/check`, the same lint, compare, scope, waiver and gate steps the hub runs on a push. Like the hub, `--gate push` compares with the latest release and `--gate release` with the highest release below `--release-version`. One difference remains: for a `scope: new` gate the hub lints the baseline release with the changes recorded when it was pushed, which the CLI doesn't have, so change-scoped rules apply to the whole baseline document. That can only make the CLI count fewer findings as new when a policy has change-scoped rules.
 
-## Coming Soon:
+---
 
-`ifc gen` - Generate code from an interface.
+# CI
+
+In CI, `ifc` reads its credentials and hub from the environment and never prompts:
+
+```bash
+export IFC_TOKEN=<ifc7 access token>   # used instead of `ifc login`; e.g. an agent token
+
+ifc fetch --owned --non-interactive
+ifc lint --gate push
+ifc commit --non-interactive --notes "Describe the change"
+ifc push --non-interactive --json > result.json
+```
+
+- `--non-interactive` is implied when `CI=true` (or `1`) or stdin is not a terminal. Owned interfaces without a `ref` are skipped with a warning; run `ifc push` interactively once to create them.
+- `.ifc/` can stay gitignored: a missing manifest is treated as empty.
+- `ifc push --json` prints one report to stdout, even on failure, listing each owned interface with `status` `pushed`, `up_to_date`, `skipped`, `failed` or `not_attempted`. Messages go to stderr. It exits 0 only if every interface that was not skipped was pushed or up to date.
+- For GitHub Actions, `ifc7/ifc-action` installs `ifc` from the release archives.
+
+### Environment variables
+
+| Variable | Effect |
+| --- | --- |
+| `IFC_TOKEN` | Access token used for every hub request, in place of the stored login. |
+| `IFC_HUB_URL` | Hub base URL (default `https://ifc7.dev`; the API is at `<IFC_HUB_URL>/api/v0/`). Refs in `ifc.yaml` keep their canonical host. |
+| `CI` | `true` or `1` turns on `--non-interactive`. |
+| `NO_COLOR` / `CLICOLOR_FORCE=1` | Turn colored output off / force it on. |
+
+---
+
+# Development
+
+```bash
+make compile   # build bin/ifc with version info, without regenerating code
+make build     # go generate ./... then compile
+make test      # tests with a coverage report (coverage.html)
+make test-ci   # tests without coverage, as CI runs them
+make lint      # golangci-lint
+```
+
+The public Go packages are usable as libraries:
+
+- `pkg/spec` – detect and parse OpenAPI and JSON Schema documents
+- `pkg/plugins` – the lint, compare, generate and collection plugins and their v1 contract
+- `pkg/governance` – rulesets, findings, policies, waivers, gates and the `check` pipeline the hub shares
+
+### Releasing
+
+Push a `v*` tag (e.g. `git tag v0.0.4 && git push origin v0.0.4`). The Release workflow runs lint and tests, then [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`) builds the binaries and publishes the release. Check the config locally with `goreleaser release --snapshot --clean`.
 
 ---
 
 # Built on
 
-ifc is built on these libraries:
-
 - [libopenapi](https://github.com/pb33f/libopenapi) — parse and compare OpenAPI documents
-- [vacuum](https://github.com/daveshanley/vacuum) — lint OpenAPI and JSON Schema
+- [vacuum](https://github.com/daveshanley/vacuum) — lint OpenAPI, JSON Schema and Arazzo
 - [jsonschema](https://github.com/kaptinlin/jsonschema) — detect and validate JSON Schema
+- [oapi-codegen](https://github.com/ifc7/oapi-codegen) (ifc7 fork) — generate Go SDKs
 
 ---
 
