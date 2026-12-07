@@ -52,10 +52,10 @@ func Resolve(ctx context.Context, doc []byte, typ contract.InterfaceType, r Reso
 		t, err := r.Resolve(ctx, *ref.Hub)
 		switch {
 		case errors.Is(err, ErrNotFound):
-			problems = append(problems, problem(ref, "interface or release not found"))
+			problems = append(problems, problem(ref, reasonOf(err, ErrNotFound, "interface or release not found")))
 			continue
 		case errors.Is(err, ErrForbidden):
-			problems = append(problems, problem(ref, "not permitted to read this interface"))
+			problems = append(problems, problem(ref, reasonOf(err, ErrForbidden, "not permitted to read this interface")))
 			continue
 		case err != nil:
 			return nil, fmt.Errorf("resolve %s: %w", ref.Hub.URL(), err)
@@ -85,6 +85,14 @@ func ResolveLockedWith(ctx context.Context, doc []byte, typ contract.InterfaceTy
 	}
 	res, err := build(ctx, doc, root, typ, lock, &fetcher{rr: r, cache: map[string]Target{}}, opts, true, nil)
 	return res, err
+}
+
+// reasonOf is base, followed by the detail the resolver wrapped its sentinel error with.
+func reasonOf(err, sentinel error, base string) string {
+	if rest, ok := strings.CutPrefix(err.Error(), sentinel.Error()+": "); ok && rest != "" {
+		return base + ": " + rest
+	}
+	return base
 }
 
 func problem(r Ref, reason string) Problem {
