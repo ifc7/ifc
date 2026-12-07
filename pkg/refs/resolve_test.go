@@ -183,7 +183,7 @@ func TestResolve(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(res.Lock.Entries) != 0 || !strings.Contains(string(res.Resolved), "openapi: 3.1.0") {
+		if len(res.Lock.Entries) != 0 || string(res.Resolved) != doc {
 			t.Errorf("res = %+v", res)
 		}
 	})

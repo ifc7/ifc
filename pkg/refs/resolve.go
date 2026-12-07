@@ -190,6 +190,10 @@ func build(ctx context.Context, doc []byte, root *yaml.Node, typ contract.Interf
 		sort.SliceStable(b.problems, func(i, j int) bool { return b.problems[i].Line < b.problems[j].Line })
 		return nil, &UnresolvedError{Problems: dedupe(b.problems)}
 	}
+	if len(b.copied) == 0 {
+		// Nothing was bundled, so the document is already self-contained: keep its bytes.
+		return &Result{Lock: lock, Resolved: doc, Origins: b.origins}, nil
+	}
 	out, err := encode(doc, root)
 	if err != nil {
 		return nil, err
