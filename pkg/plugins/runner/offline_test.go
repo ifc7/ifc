@@ -1,6 +1,8 @@
 package runner_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/ifc7/ifc/pkg/plugins/contract"
 	"github.com/ifc7/ifc/pkg/plugins/runner"
+	"github.com/ifc7/ifc/pkg/refs"
 	"github.com/ifc7/ifc/pkg/spec"
 )
 
@@ -47,6 +50,10 @@ func TestNothingFetchesRemoteReferences(t *testing.T) {
 				Package:       contract.GenerationPackage{Name: "example.com/x", Version: "v1.0.0"},
 			})
 		},
+		"refs.Check": func() { _ = refs.Check(oas, refs.ScanOptions{Hosts: []string{"ifc7.dev"}}) },
+		"refs.Resolve": func() {
+			_, _ = refs.Resolve(context.Background(), oas, contract.InterfaceTypeOpenAPI, noHub{}, refs.ResolveOptions{Hosts: []string{"ifc7.dev"}})
+		},
 		"compare JSON Schema": func() {
 			_, _, _ = reg.Compare(contract.CompareInput{InterfaceType: contract.InterfaceTypeJSONSchema, Before: doc(js), After: doc(js)})
 		},
@@ -58,4 +65,15 @@ func TestNothingFetchesRemoteReferences(t *testing.T) {
 			t.Errorf("%s fetched the remote $ref %d times", name, n)
 		}
 	}
+}
+
+// noHub is a Resolver that knows no interfaces. refs.Resolve may only ever ask it.
+type noHub struct{}
+
+func (noHub) Resolve(context.Context, refs.HubURL) (refs.Target, error) {
+	return refs.Target{}, errors.New("no hub")
+}
+
+func (noHub) ResolveRevision(context.Context, string) (refs.Target, error) {
+	return refs.Target{}, errors.New("no hub")
 }
