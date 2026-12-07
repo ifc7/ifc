@@ -2,6 +2,7 @@ package project
 
 import (
 	"fmt"
+	"gopkg.in/yaml.v3"
 	"path/filepath"
 	"strings"
 
@@ -49,3 +50,6 @@ func defaultInterfaceName(path string) string {
 	}
 	return name
 }
+
+// yamlUnmarshal decodes a JSON or YAML document.
+func yamlUnmarshal(raw []byte, out any) error { return yaml.Unmarshal(raw, out) }

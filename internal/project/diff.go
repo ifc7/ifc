@@ -33,6 +33,11 @@ func (p *Project) DiffOwned(target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Compare what would be committed: files bundled in and owned links filled in.
+	// A file that can't be prepared (it doesn't parse, say) is compared as it is.
+	if prepared, err := p.workingCopy(own, current); err == nil {
+		current = prepared
+	}
 	if bytes.Equal(current, manifestBytes) {
 		return "", nil
 	}

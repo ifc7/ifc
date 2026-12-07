@@ -71,6 +71,9 @@ func (p *Project) checkoutOwned(own Owned, force bool) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("error reading %s: %w", own.Path, err)
 		}
+		if prepared, err := p.workingCopy(own, current); err == nil {
+			current = prepared
+		}
 		if bytes.Equal(current, manifestBytes) {
 			return fmt.Sprintf("Interface %q is already up to date.", own.Name), nil
 		}
