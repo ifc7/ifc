@@ -128,6 +128,7 @@ type docCtx struct {
 	typ     contract.InterfaceType
 	dialect string
 	id      string // revision ID; "" for the root document
+	path    string // Prepare: the file's path inside the project root; "" for hub documents
 	iface   string // interface ID
 	name    string // interface name, for whole-document copies
 	rev     string
@@ -150,6 +151,11 @@ type builder struct {
 	cur      Ref // root ref being processed, for attributing problems
 	fatal    error
 	locked   bool // ResolveLocked: every root URL must be in the lock
+	// Prepare mode: relative files are bundled (or recorded as owned links) and hub URLs are
+	// left as written.
+	files   *fileSource
+	keepHub bool
+	links   []OwnedLink
 }
 
 func build(ctx context.Context, doc []byte, root *yaml.Node, typ contract.InterfaceType, lock Lock, f *fetcher, opts ResolveOptions, locked bool, problems []Problem) (*Result, error) {
@@ -159,38 +165,7 @@ func build(ctx context.Context, doc []byte, root *yaml.Node, typ contract.Interf
 		copied: map[copyKey]string{}, origins: map[string]Origin{}, problems: problems, locked: locked,
 	}
 	rctx := &docCtx{root: root, base: baseURL(root), lock: lock, typ: typ, dialect: b.rootDial}
-	stack := []string{}
-	if opts.SelfInterfaceID != "" {
-		stack = append(stack, opts.SelfInterfaceID)
-	}
-	scan := ScanOptions{Hosts: opts.Hosts}
-	var walk func(n *yaml.Node, ptr string)
-	walk = func(n *yaml.Node, ptr string) {
-		switch n.Kind {
-		case yaml.MappingNode:
-			for i := 0; i+1 < len(n.Content); i += 2 {
-				k, v := n.Content[i], n.Content[i+1]
-				p := ptr + "/" + escape(k.Value)
-				if k.Value == "$ref" && v.Kind == yaml.ScalarNode {
-					ref := classify(p, v, rctx.base, scan)
-					if ref.Kind != KindHub {
-						continue
-					}
-					b.cur = ref
-					if dest, ok := b.followHub(rctx, *ref.Hub, stack); ok {
-						v.Value = "#" + dest
-					}
-					continue
-				}
-				walk(v, p)
-			}
-		case yaml.SequenceNode:
-			for i, c := range n.Content {
-				walk(c, ptr+"/"+strconv.Itoa(i))
-			}
-		}
-	}
-	walk(root, "")
+	b.walkRoot(rctx)
 	if b.fatal != nil {
 		return nil, b.fatal
 	}
@@ -207,6 +182,46 @@ func build(ctx context.Context, doc []byte, root *yaml.Node, typ contract.Interf
 		return nil, err
 	}
 	return &Result{Lock: lock, Resolved: out, Origins: b.origins}, nil
+}
+
+// walkRoot follows every reference of the root document that has to be copied in.
+func (b *builder) walkRoot(rctx *docCtx) {
+	stack := []string{}
+	if b.opts.SelfInterfaceID != "" {
+		stack = append(stack, b.opts.SelfInterfaceID)
+	}
+	scan := ScanOptions{Hosts: b.opts.Hosts}
+	var walk func(n *yaml.Node, ptr string)
+	walk = func(n *yaml.Node, ptr string) {
+		switch n.Kind {
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k, v := n.Content[i], n.Content[i+1]
+				p := ptr + "/" + escape(k.Value)
+				if k.Value == "$ref" && v.Kind == yaml.ScalarNode {
+					ref := classify(p, v, rctx.base, scan)
+					b.cur = ref
+					switch {
+					case ref.Kind == KindHub && !b.keepHub:
+						if dest, ok := b.followHub(rctx, *ref.Hub, stack); ok {
+							v.Value = "#" + dest
+						}
+					case ref.Kind == KindFile && b.files != nil:
+						if dest, ok := b.followFile(rctx, ref, true, stack); ok && dest != "" {
+							v.Value = "#" + dest
+						}
+					}
+					continue
+				}
+				walk(v, p)
+			}
+		case yaml.SequenceNode:
+			for i, c := range n.Content {
+				walk(c, ptr+"/"+strconv.Itoa(i))
+			}
+		}
+	}
+	walk(rctx.root, "")
 }
 
 func dedupe(ps []Problem) []Problem {
@@ -367,7 +382,19 @@ func (b *builder) rewriteRef(tc *docCtx, v *yaml.Node, ref Ref, stack []string) 
 			v.Value = "#" + dest
 		}
 	case KindHub:
+		if b.keepHub {
+			return
+		}
 		if dest, ok := b.followHub(tc, *ref.Hub, stack); ok {
+			v.Value = "#" + dest
+		}
+	case KindFile:
+		if b.files == nil {
+			b.fail(fmt.Sprintf("%s refers to the file %s, which cannot be followed", tc.name, v.Value))
+			return
+		}
+		ref.Value = v.Value
+		if dest, ok := b.followFile(tc, ref, false, stack); ok {
 			v.Value = "#" + dest
 		}
 	default:

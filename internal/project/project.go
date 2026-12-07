@@ -24,6 +24,7 @@ import (
 	"github.com/ifc7/ifc/internal/client"
 	"github.com/ifc7/ifc/internal/pkg/fileio"
 	"github.com/ifc7/ifc/internal/tui"
+	"github.com/ifc7/ifc/pkg/plugins/contract"
 	"github.com/ifc7/ifc/pkg/spec"
 )
 
@@ -420,6 +421,10 @@ func (p *Project) Push(ctx context.Context, params PushParams) (*PushReport, err
 		report.Messages = []string{"No owned interfaces to push."}
 		return report, nil
 	}
+	// Targets of links go first, so a dependent is pushed to a hub that already has them.
+	if targets, err = p.orderByLinks(targets); err != nil {
+		return report, err
+	}
 	for _, o := range targets {
 		report.Interfaces = append(report.Interfaces, PushResult{
 			Name:   o.Name,
@@ -815,6 +820,13 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 	if err != nil {
 		return fmt.Errorf("error reading local copy %s interface: %w", own.Path, err)
 	}
+	// Files the document refers to are bundled into it and links to other owned interfaces are
+	// recorded; links are filled in with hub URLs as soon as every target has one.
+	prepared, err := p.prepareSpec(own, b)
+	if err != nil {
+		return err
+	}
+	b = prepared.Doc
 	sha := sha256Checksum(b)
 	encoded := base64Encode(b)
 	_, manifestIfc, ok := p.manifest.findInterface(key)
@@ -825,7 +837,7 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 		return fmt.Errorf("interface %q (%s) is not in the local manifest; run 'ifc fetch --owned' first", own.Name, own.Ref)
 	}
 	if !ok {
-		specType, err := DetectSpecificationType(b)
+		specType, err := p.detectPrepared(b, prepared)
 		if err != nil {
 			return fmt.Errorf("error detecting interface type for %s: %w", own.Path, err)
 		}
@@ -859,7 +871,9 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 				// TODO: figure out how to handle IDs before created on server
 				sha: &revision,
 			},
-			Releases: map[string]*client.InterfaceRelease{},
+			Releases:     map[string]*client.InterfaceRelease{},
+			Links:        prepared.Links,
+			LinksPending: len(prepared.Links) > 0 && !prepared.Filled,
 		}
 		if path, ok := canonicalURLPath(own.Ref); ok {
 			entry.CanonicalUrl = path
@@ -875,7 +889,7 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 			manifestIfc.CanonicalUrl = path
 			p.manifest.ensureInterfaceKey(manifestIfc)
 		}
-		if manifestIfc.LatestRevision == nil || manifestIfc.LatestRevision.Checksum != sha {
+		if manifestIfc.LatestRevision == nil || !prepared.matches(manifestIfc.LatestRevision.Checksum, manifestIfc.LinksPending) {
 			userID, err := p.client.CurrentUserID(ctx)
 			if err != nil {
 				return fmt.Errorf("not authenticated: please run 'ifc login' first")
@@ -892,8 +906,15 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 				Id:            sha,
 				Notes:         &notes,
 			}
+			// A committed revision still waiting for its links was never pushed and can't be:
+			// the new one replaces it.
+			if manifestIfc.LinksPending && manifestIfc.LatestRevision != nil {
+				delete(manifestIfc.Revisions, manifestIfc.LatestRevision.Id)
+			}
 			manifestIfc.Revisions[sha] = &revision
 			manifestIfc.LatestRevision = &revision
+			manifestIfc.Links = prepared.Links
+			manifestIfc.LinksPending = len(prepared.Links) > 0 && !prepared.Filled
 		}
 	}
 	return nil
@@ -1039,6 +1060,10 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 		result.Status = PushStatusSkipped
 		result.Reason = "no manifest entry; run 'ifc commit' first"
 		return []string{fmt.Sprintf("Skipping %q: no manifest entry for interface %s. Run 'ifc commit' first.", own.Name, manifestKey)}, nil
+	}
+
+	if err := p.fillLinks(manifestEntry, own.Name); err != nil {
+		return nil, err
 	}
 
 	var messages []string
@@ -1331,4 +1356,16 @@ func base64Encode(data []byte) string {
 // base64Decode decodes a base64-encoded string into a byte slice
 func base64Decode(data string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(data)
+}
+
+// detectPrepared reports the type of a prepared document. A document whose links are not filled
+// in can't be validated whole yet, so its type is read from its content and the hub validates it.
+func (p *Project) detectPrepared(doc []byte, prepared preparedSpec) (client.InterfaceType, error) {
+	if prepared.Filled {
+		return DetectSpecificationType(doc)
+	}
+	if guessType(doc) == contract.InterfaceTypeOpenAPI {
+		return client.OPENAPI, nil
+	}
+	return client.JSONSCHEMA, nil
 }

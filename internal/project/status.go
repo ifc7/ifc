@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -67,7 +68,17 @@ func (p *Project) statusForOwned(own Owned) InterfaceStatus {
 		st.Detail = err.Error()
 		return st
 	}
-	sha := sha256Checksum(b)
+	prepared, err := p.prepareSpec(own, b)
+	var problems *PrepareError
+	if errors.As(err, &problems) {
+		st.Kind = StatusError
+		st.Detail = err.Error()
+		return st
+	}
+	if err != nil {
+		// A file that can't be prepared (it doesn't parse, say) is compared as it is.
+		prepared = preparedSpec{Doc: b, Unfilled: b, Filled: true}
+	}
 	key, ok := p.localManifestKeyForOwned(own)
 	if !ok {
 		st.Kind = StatusNew
@@ -80,7 +91,7 @@ func (p *Project) statusForOwned(own Owned) InterfaceStatus {
 		st.Detail = "not in local manifest"
 		return st
 	}
-	if manifestIfc.LatestRevision == nil || manifestIfc.LatestRevision.Checksum != sha {
+	if manifestIfc.LatestRevision == nil || !prepared.matches(manifestIfc.LatestRevision.Checksum, manifestIfc.LinksPending) {
 		st.Kind = StatusModified
 		st.Detail = "local file differs from latest committed revision"
 		return st

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ifc7/ifc/internal/client"
 	"github.com/ifc7/ifc/internal/pkg/fileio"
+	"github.com/ifc7/ifc/pkg/refs"
 )
 
 var (
@@ -28,6 +29,12 @@ type ManifestInterface struct {
 	client.Interface
 	Revisions map[string]*client.InterfaceRevision `json:"revisions"` // map of revision ID to revision data
 	Releases  map[string]*client.InterfaceRelease  `json:"releases"`  // map of release version to release data
+	// Links are the references of the latest committed revision to other owned interfaces. They
+	// order pushes, and are filled in with hub URLs once every target has one.
+	Links []refs.OwnedLink `json:"links,omitempty"`
+	// LinksPending is true while the latest revision's specification still has its owned links
+	// as written, because some target interface is not on the hub yet.
+	LinksPending bool `json:"linksPending,omitempty"`
 }
 
 // NewManifest creates a new empty Manifest struct
