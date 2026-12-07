@@ -29,6 +29,7 @@ type CredentialsService struct {
 	credentialStore    *FileCredentialStore
 	deviceFlowHost     string
 	deviceFlowClientId string
+	cognitoHost        string
 }
 
 // CredentialsServiceOptions are functional options that can be used to configure a CredentialsService.
@@ -47,6 +48,7 @@ func NewCredentialsService(opts ...CredentialsServiceOptions) (*CredentialsServi
 	client := CredentialsService{
 		deviceFlowHost:     internal.DeviceFlowURL,
 		deviceFlowClientId: internal.DeviceFlowClientId,
+		cognitoHost:        internal.CognitoDomain,
 	}
 	for _, o := range opts {
 		if err := o(&client); err != nil {
@@ -125,7 +127,7 @@ func (s *CredentialsService) RefreshTokens(ctx context.Context) error {
 	if s.Credentials.RefreshToken == nil {
 		return fmt.Errorf("no refresh token present")
 	}
-	refreshClient, err := NewClientWithResponses(internal.CognitoDomain, WithRequestEditorFn(s.clientHeaderEditor()))
+	refreshClient, err := NewClientWithResponses(s.cognitoHost, WithRequestEditorFn(s.clientHeaderEditor()))
 	if err != nil {
 		return fmt.Errorf("creating refresh client: %w", err)
 	}
@@ -140,10 +142,10 @@ func (s *CredentialsService) RefreshTokens(ctx context.Context) error {
 	if response.StatusCode() != http.StatusOK {
 		status := fmt.Sprintf("token refresh request failed (status %d)", response.StatusCode())
 		if response.JSONDefault != nil {
-			if response.JSONDefault.Error == nil {
+			if response.JSONDefault.Error != nil {
 				status += fmt.Sprintf(", error=%s", *response.JSONDefault.Error)
 			}
-			if response.JSONDefault.ErrorDescription == nil {
+			if response.JSONDefault.ErrorDescription != nil {
 				status += fmt.Sprintf(", description=%s", *response.JSONDefault.ErrorDescription)
 			}
 		}
