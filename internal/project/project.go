@@ -76,6 +76,21 @@ func (p *Project) hubClient() (client.ClientWithResponsesIfc, error) {
 	return p.client, nil
 }
 
+func (p *Project) currentUserID(ctx context.Context) (client.UserId, error) {
+	c, err := p.hubClient()
+	if err != nil {
+		return "", err
+	}
+	userID, err := c.CurrentUserID(ctx)
+	if err != nil {
+		if errors.Is(err, client.ErrTokenRejected) || errors.Is(err, client.ErrNotLoggedIn) {
+			return "", err
+		}
+		return "", fmt.Errorf("not authenticated (%w); run ifc login or set %s", err, internal.EnvToken)
+	}
+	return userID, nil
+}
+
 // WithClient sets the hub client instead of creating one from the environment.
 func WithClient(c client.ClientWithResponsesIfc) Option {
 	return func(p *Project) {
@@ -882,13 +897,9 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 		if err != nil {
 			return fmt.Errorf("error detecting interface type for %s: %w", own.Path, err)
 		}
-		c, err := p.hubClient()
+		userID, err := p.currentUserID(ctx)
 		if err != nil {
 			return err
-		}
-		userID, err := c.CurrentUserID(ctx)
-		if err != nil {
-			return fmt.Errorf("not authenticated: please run 'ifc login' first")
 		}
 		newIfc, err := promptNewInterfaceCommit(ctx, own.Name, specType)
 		if err != nil {
@@ -935,13 +946,9 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 			p.manifest.ensureInterfaceKey(manifestIfc)
 		}
 		if manifestIfc.LatestRevision == nil || !prepared.matches(manifestIfc.LatestRevision.Checksum, manifestIfc.LinksPending) {
-			c, err := p.hubClient()
+			userID, err := p.currentUserID(ctx)
 			if err != nil {
 				return err
-			}
-			userID, err := c.CurrentUserID(ctx)
-			if err != nil {
-				return fmt.Errorf("not authenticated: please run 'ifc login' first")
 			}
 			notes, err := revisionNotes(ctx, own.Name, params)
 			if err != nil {

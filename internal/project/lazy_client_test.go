@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 
+	"go.uber.org/mock/gomock"
+
 	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/client"
 	"github.com/ifc7/ifc/pkg/governance/check"
@@ -93,6 +95,18 @@ func TestProject_LazyClient(t *testing.T) {
 		}
 		if err := proj.Fetch(t.Context(), FetchParams{}); !errors.Is(err, client.ErrNotLoggedIn) {
 			t.Fatalf("Fetch() error = %v, want ErrNotLoggedIn", err)
+		}
+	})
+
+	t.Run("currentUserID preserves ErrTokenRejected", func(t *testing.T) {
+		proj, err := projectWithMockClient(t, Config{}, *NewManifest(), func(mock *client.MockClientWithResponsesIfc) {
+			mock.EXPECT().CurrentUserID(gomock.Any()).Return("", client.ErrTokenRejected)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := proj.currentUserID(t.Context()); !errors.Is(err, client.ErrTokenRejected) {
+			t.Fatalf("expected ErrTokenRejected, got %v", err)
 		}
 	})
 }

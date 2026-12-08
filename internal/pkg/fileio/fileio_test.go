@@ -88,3 +88,19 @@ func TestReadFile(t *testing.T) {
 		})
 	}
 }
+
+func TestExists_StatErrorDoesNotPanic(t *testing.T) {
+	dir := t.TempDir()
+	regularFile := filepath.Join(dir, "file.txt")
+	if err := WriteFile([]byte("hi"), regularFile); err != nil {
+		t.Fatal(err)
+	}
+	// Statting a child under a regular file yields ENOTDIR (!os.IsNotExist).
+	nested := filepath.Join(regularFile, "child")
+	if FileExists(nested) {
+		t.Fatalf("FileExists(%q) = true, want false", nested)
+	}
+	if DirExists(nested) {
+		t.Fatalf("DirExists(%q) = true, want false", nested)
+	}
+}

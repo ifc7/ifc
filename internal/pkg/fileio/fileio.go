@@ -73,7 +73,7 @@ func DirExists(path string) bool {
 			return false // Path does not exist
 		}
 		// Handle other potential errors like permission issues
-		fmt.Fprintf(os.Stderr, "Error during os.Stat for path %s: %v\n", path, err)
+		slog.Debug("error checking directory", "path", path, "error", err)
 		return false
 	}
 	return info.IsDir() // Returns true if it is a directory
@@ -87,7 +87,8 @@ func FileExists(path string) bool {
 			return false // Path does not exist
 		}
 		// Handle other potential errors like permission issues
-		fmt.Fprintf(os.Stderr, "Error during os.Stat for path %s: %v\n", path, err)
+		slog.Debug("error checking file", "path", path, "error", err)
+		return false
 	}
 	return !info.IsDir()
 }
