@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 )
@@ -13,7 +14,7 @@ import (
 // WriteFile writes the given data to a file at the given path. It creates the file if it does not exist, and overwrites it if it does.
 // If directories in the file path do not exist, they are created.
 func WriteFile(data []byte, filePath string) error {
-	fmt.Fprintln(os.Stderr, "Writing file to", filePath)
+	slog.Debug("writing file", "path", filePath)
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
 		dir := filepath.Dir(filePath)
 		err = os.MkdirAll(dir, 0777)

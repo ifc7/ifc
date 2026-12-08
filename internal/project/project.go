@@ -42,6 +42,7 @@ var (
 // Project holds the state of an ifc7 managed project
 type Project struct {
 	client   client.ClientWithResponsesIfc
+	clientMu sync.Mutex
 	config   Config
 	manifest Manifest
 }
@@ -57,14 +58,22 @@ func New(opts ...Option) (*Project, error) {
 	for _, opt := range opts {
 		opt(proj)
 	}
-	if proj.client == nil {
-		apiClient, err := client.NewAPIClient(context.Background())
-		if err != nil {
-			return nil, err
-		}
-		proj.client = apiClient
-	}
 	return proj, nil
+}
+
+// hubClient returns the configured hub API client, creating it on first use.
+func (p *Project) hubClient() (client.ClientWithResponsesIfc, error) {
+	p.clientMu.Lock()
+	defer p.clientMu.Unlock()
+	if p.client != nil {
+		return p.client, nil
+	}
+	apiClient, err := client.NewAPIClient(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	p.client = apiClient
+	return p.client, nil
 }
 
 // WithClient sets the hub client instead of creating one from the environment.
@@ -489,7 +498,11 @@ func (p *Project) ownedToPush(params PushParams) ([]Owned, error) {
 // resolveRef verifies the existence of an interface reference and returns a canonical version
 func (p *Project) resolveRef(ctx context.Context, ref string) (string, error) {
 	if parsed, ok := parsePathRef(ref); ok {
-		_, status, err := p.client.GetInterfaceByCanonicalPathWithResponse(ctx, parsed.host, parsed.ownerPath(), parsed.name)
+		c, err := p.hubClient()
+		if err != nil {
+			return "", err
+		}
+		_, status, err := c.GetInterfaceByCanonicalPathWithResponse(ctx, parsed.host, parsed.ownerPath(), parsed.name)
 		if err != nil {
 			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
 		}
@@ -499,7 +512,11 @@ func (p *Project) resolveRef(ctx context.Context, ref string) (string, error) {
 		return parsed.canonical(), nil
 	}
 	if strings.HasPrefix(ref, "interface_") {
-		i, err := p.client.GetInterfaceWithResponse(ctx, ref)
+		c, err := p.hubClient()
+		if err != nil {
+			return "", err
+		}
+		i, err := c.GetInterfaceWithResponse(ctx, ref)
 		if err != nil {
 			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
 		}
@@ -521,7 +538,11 @@ func (p *Project) resolveRef(ctx context.Context, ref string) (string, error) {
 // resolveRefToID resolves a reference returning the associated interface ID
 func (p *Project) resolveRefToID(ctx context.Context, ref string) (client.InterfaceId, error) {
 	if parsed, ok := parsePathRef(ref); ok {
-		meta, status, err := p.client.GetInterfaceByCanonicalPathWithResponse(ctx, parsed.host, parsed.ownerPath(), parsed.name)
+		c, err := p.hubClient()
+		if err != nil {
+			return "", err
+		}
+		meta, status, err := c.GetInterfaceByCanonicalPathWithResponse(ctx, parsed.host, parsed.ownerPath(), parsed.name)
 		if err != nil {
 			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
 		}
@@ -534,7 +555,11 @@ func (p *Project) resolveRefToID(ctx context.Context, ref string) (client.Interf
 		return meta.Id, nil
 	}
 	if strings.HasPrefix(ref, "interface_") {
-		response, err := p.client.GetInterfaceWithResponse(ctx, ref)
+		c, err := p.hubClient()
+		if err != nil {
+			return "", err
+		}
+		response, err := c.GetInterfaceWithResponse(ctx, ref)
 		if err != nil {
 			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
 		}
@@ -618,7 +643,11 @@ func (p *Project) loadInterface(ctx context.Context, ref string, sem *semaphore.
 		}
 	}
 	return withPermit(ctx, sem, func() (client.Interface, error) {
-		resp, err := p.client.GetInterfaceWithResponse(ctx, id)
+		c, err := p.hubClient()
+		if err != nil {
+			return client.Interface{}, err
+		}
+		resp, err := c.GetInterfaceWithResponse(ctx, id)
 		if err != nil {
 			return client.Interface{}, fmt.Errorf("error fetching interface %s: %w", id, err)
 		}
@@ -635,7 +664,11 @@ func (p *Project) loadInterface(ctx context.Context, ref string, sem *semaphore.
 // collectRevisions lists revision descriptors and downloads specifications the manifest does not already have.
 func (p *Project) collectRevisions(ctx context.Context, ifc client.Interface, mu *sync.Mutex, sem *semaphore.Weighted) ([]client.InterfaceRevision, error) {
 	resp, err := withPermit(ctx, sem, func() (*client.ListInterfaceRevisionsResponse, error) {
-		return p.client.ListInterfaceRevisionsWithResponse(ctx, ifc.Id)
+		c, err := p.hubClient()
+		if err != nil {
+			return nil, err
+		}
+		return c.ListInterfaceRevisionsWithResponse(ctx, ifc.Id)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("error fetching revisions: %w", err)
@@ -684,7 +717,11 @@ func (p *Project) collectRevisions(ctx context.Context, ifc client.Interface, mu
 
 func (p *Project) loadRevision(ctx context.Context, interfaceID client.InterfaceId, revisionID client.InterfaceRevisionId, sem *semaphore.Weighted) (client.InterfaceRevision, error) {
 	return withPermit(ctx, sem, func() (client.InterfaceRevision, error) {
-		getResp, err := p.client.GetInterfaceRevisionWithResponse(ctx, interfaceID, revisionID)
+		c, err := p.hubClient()
+		if err != nil {
+			return client.InterfaceRevision{}, err
+		}
+		getResp, err := c.GetInterfaceRevisionWithResponse(ctx, interfaceID, revisionID)
 		if err != nil {
 			return client.InterfaceRevision{}, fmt.Errorf("error fetching revision: %w", err)
 		}
@@ -700,7 +737,11 @@ func (p *Project) loadRevision(ctx context.Context, interfaceID client.Interface
 
 func (p *Project) loadReleases(ctx context.Context, interfaceID client.InterfaceId, sem *semaphore.Weighted) ([]client.InterfaceRelease, error) {
 	resp, err := withPermit(ctx, sem, func() (*client.ListInterfaceReleasesResponse, error) {
-		return p.client.ListInterfaceReleasesWithResponse(ctx, interfaceID)
+		c, err := p.hubClient()
+		if err != nil {
+			return nil, err
+		}
+		return c.ListInterfaceReleasesWithResponse(ctx, interfaceID)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("error fetching releases: %w", err)
@@ -841,7 +882,11 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 		if err != nil {
 			return fmt.Errorf("error detecting interface type for %s: %w", own.Path, err)
 		}
-		userID, err := p.client.CurrentUserID(ctx)
+		c, err := p.hubClient()
+		if err != nil {
+			return err
+		}
+		userID, err := c.CurrentUserID(ctx)
 		if err != nil {
 			return fmt.Errorf("not authenticated: please run 'ifc login' first")
 		}
@@ -890,7 +935,11 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 			p.manifest.ensureInterfaceKey(manifestIfc)
 		}
 		if manifestIfc.LatestRevision == nil || !prepared.matches(manifestIfc.LatestRevision.Checksum, manifestIfc.LinksPending) {
-			userID, err := p.client.CurrentUserID(ctx)
+			c, err := p.hubClient()
+			if err != nil {
+				return err
+			}
+			userID, err := c.CurrentUserID(ctx)
 			if err != nil {
 				return fmt.Errorf("not authenticated: please run 'ifc login' first")
 			}
@@ -962,7 +1011,11 @@ func (s *pushSession) ensureUser(ctx context.Context, p *Project) error {
 	if s.user != nil {
 		return nil
 	}
-	userResp, err := p.client.GetCurrentUserWithResponse(ctx)
+	c, err := p.hubClient()
+	if err != nil {
+		return err
+	}
+	userResp, err := c.GetCurrentUserWithResponse(ctx)
 	if err != nil {
 		return fmt.Errorf("error fetching current user: %w", err)
 	}
@@ -983,7 +1036,11 @@ func (s *pushSession) loadOwnerChoices(ctx context.Context, p *Project) error {
 	if s.choicesLoaded {
 		return nil
 	}
-	orgsResp, err := p.client.ListOrganizationsWithResponse(ctx)
+	c, err := p.hubClient()
+	if err != nil {
+		return err
+	}
+	orgsResp, err := c.ListOrganizationsWithResponse(ctx)
 	if err != nil {
 		return fmt.Errorf("error listing organizations: %w", err)
 	}
@@ -1078,7 +1135,11 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 			return nil, fmt.Errorf("error prompting for interface owner: %w", err)
 		}
 
-		response, err := p.client.CreateInterfaceWithResponse(ctx, client.CreateInterfaceRequest{
+		c, err := p.hubClient()
+		if err != nil {
+			return nil, err
+		}
+		response, err := c.CreateInterfaceWithResponse(ctx, client.CreateInterfaceRequest{
 			Description: manifestEntry.Description,
 			Name:        manifestEntry.Name,
 			Type:        manifestEntry.Type,
@@ -1120,7 +1181,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 		})
 		for _, revKey := range revKeys {
 			rev := manifestEntry.Revisions[revKey]
-			created, err := p.client.CreateInterfaceRevisionWithResponse(ctx, interfaceId, client.CreateRevisionRequest{
+			created, err := c.CreateInterfaceRevisionWithResponse(ctx, interfaceId, client.CreateRevisionRequest{
 				CreatedBy:     userID,
 				Specification: rev.Specification,
 				Notes:         rev.Notes,
@@ -1141,7 +1202,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 			messages = append(messages, fmt.Sprintf("Pushed revision for %q.", own.Name))
 		}
 		for _, rel := range manifestEntry.Releases {
-			created, err := p.client.CreateInterfaceReleaseWithResponse(ctx, interfaceId, client.CreateReleaseRequest{
+			created, err := c.CreateInterfaceReleaseWithResponse(ctx, interfaceId, client.CreateReleaseRequest{
 				InterfaceRevisionId: rel.InterfaceRevisionId,
 				Notes:               rel.Notes,
 				SemVer:              rel.SemanticVersion,
@@ -1160,6 +1221,10 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 	}
 
 	// handle interfaces saved on server that might need to be updated
+	c, err := p.hubClient()
+	if err != nil {
+		return nil, err
+	}
 	id := manifestEntry.Id
 	if id == "" {
 		id, err = p.resolveRefToID(ctx, own.Ref)
@@ -1168,7 +1233,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 		}
 	}
 	if !interfaceIdentityComplete(manifestEntry.Interface) {
-		serverIfcResp, err := p.client.GetInterfaceWithResponse(ctx, id)
+		serverIfcResp, err := c.GetInterfaceWithResponse(ctx, id)
 		if err != nil {
 			return nil, fmt.Errorf("error fetching interface %s: %w", id, err)
 		}
@@ -1186,7 +1251,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 		//	// TODO: add API endpoint for updating an interface
 		//}
 	}
-	serverRevisionsResp, err := p.client.ListInterfaceRevisionsWithResponse(ctx, id)
+	serverRevisionsResp, err := c.ListInterfaceRevisionsWithResponse(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("error fetching revisions: %w", err)
 	}
@@ -1228,7 +1293,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 			rev := manifestEntry.Revisions[revKey]
 			// TODO: check if revisions existing in server need updating
 			// TODO: add API endpoint for updating revisions
-			created, err := p.client.CreateInterfaceRevisionWithResponse(ctx, id, client.CreateRevisionRequest{
+			created, err := c.CreateInterfaceRevisionWithResponse(ctx, id, client.CreateRevisionRequest{
 				CreatedBy:     userID,
 				Specification: rev.Specification,
 				Notes:         rev.Notes,

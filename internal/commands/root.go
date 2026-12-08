@@ -3,6 +3,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -10,6 +11,8 @@ import (
 	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/ui"
 )
+
+const verboseFlag = "verbose"
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
@@ -30,6 +33,27 @@ Build Time: %s`,
 	Version:       internal.BuildVersion,
 	SilenceUsage:  true,
 	SilenceErrors: true,
+	PersistentPreRun: func(cmd *cobra.Command, args []string) {
+		configureLogging(cmd)
+	},
+}
+
+func configureLogging(cmd *cobra.Command) {
+	level := slog.LevelInfo
+	if isVerbose(cmd) {
+		level = slog.LevelDebug
+	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level})))
+}
+
+func isVerbose(cmd *cobra.Command) bool {
+	if v, err := cmd.Flags().GetBool(verboseFlag); err == nil && v {
+		return true
+	}
+	if v, err := cmd.Root().PersistentFlags().GetBool(verboseFlag); err == nil && v {
+		return true
+	}
+	return false
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
@@ -64,6 +88,7 @@ func init() {
 	rootCmd.CompletionOptions.HiddenDefaultCmd = true
 	rootCmd.PersistentFlags().Bool(nonInteractiveFlag, false,
 		"never prompt; fail where input is needed (implied when CI=true or stdin is not a terminal)")
+	rootCmd.PersistentFlags().Bool(verboseFlag, false, "enable verbose debug logging to stderr")
 	//cobra.OnInitialize(initConfig)
 	//rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is ./ifc/config.yaml)")
 }

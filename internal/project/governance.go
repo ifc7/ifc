@@ -184,7 +184,11 @@ func (p *Project) Check(ctx context.Context, t CheckTarget, local check.Policy, 
 		if err != nil {
 			return fail(err)
 		}
-		ep, status, err := p.client.GetEffectivePolicyWithResponse(ctx, ifcID)
+		c, err := p.hubClient()
+		if err != nil {
+			return fail(err)
+		}
+		ep, status, err := c.GetEffectivePolicyWithResponse(ctx, ifcID)
 		if err != nil {
 			return fail(fmt.Errorf("fetch effective policy for %s: %w", t.Owned.Ref, err))
 		}
@@ -269,12 +273,17 @@ func (p *Project) Check(ctx context.Context, t CheckTarget, local check.Policy, 
 // there is none.
 func (p *Project) baselineRelease(ctx context.Context, id client.InterfaceId, stage policy.Stage, version string) ([]byte, string, error) {
 	var rel *client.InterfaceRelease
+	var c client.ClientWithResponsesIfc
 	if stage == policy.StageRelease {
 		target, err := semver.NewVersion(version)
 		if err != nil {
 			return nil, "", fmt.Errorf("release version %q: %w", version, err)
 		}
-		rels, err := p.client.ListInterfaceReleasesWithResponse(ctx, id)
+		c, err = p.hubClient()
+		if err != nil {
+			return nil, "", err
+		}
+		rels, err := c.ListInterfaceReleasesWithResponse(ctx, id)
 		if err != nil {
 			return nil, "", err
 		}
@@ -290,7 +299,12 @@ func (p *Project) baselineRelease(ctx context.Context, id client.InterfaceId, st
 			best, rel = v, &(*rels.JSON200)[i]
 		}
 	} else {
-		ifc, err := p.client.GetInterfaceWithResponse(ctx, id)
+		var err error
+		c, err = p.hubClient()
+		if err != nil {
+			return nil, "", err
+		}
+		ifc, err := c.GetInterfaceWithResponse(ctx, id)
 		if err != nil {
 			return nil, "", err
 		}
@@ -302,7 +316,7 @@ func (p *Project) baselineRelease(ctx context.Context, id client.InterfaceId, st
 	if rel == nil {
 		return nil, "", nil
 	}
-	rev, err := p.client.GetInterfaceRevisionWithResponse(ctx, id, rel.InterfaceRevisionId)
+	rev, err := c.GetInterfaceRevisionWithResponse(ctx, id, rel.InterfaceRevisionId)
 	if err != nil {
 		return nil, "", err
 	}
