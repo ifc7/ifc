@@ -14,6 +14,7 @@ import (
 
 	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/pkg/auth"
+	"github.com/ifc7/ifc/internal/pkg/httperr"
 )
 
 type Ifc7ApiClient struct {
@@ -97,7 +98,7 @@ func (c *ClientWithResponses) CurrentUserID(ctx context.Context) (UserId, error)
 		return "", fmt.Errorf("error fetching current user: %w", err)
 	}
 	if resp.StatusCode() != http.StatusOK {
-		return "", fmt.Errorf("error fetching current user: HTTP %d", resp.StatusCode())
+		return "", fmt.Errorf("error fetching current user: %w", httperr.Status(resp.StatusCode()))
 	}
 	if resp.JSON200 == nil {
 		return "", fmt.Errorf("error fetching current user: unexpected response body")
@@ -128,7 +129,7 @@ func (c *Ifc7ApiClient) getValidToken(ctx context.Context) (string, error) {
 			return "", fmt.Errorf("unable to read credentials: %w", err)
 		}
 		if c.credentialsService.Credentials == nil {
-			return "", fmt.Errorf("no credentials set")
+			return "", fmt.Errorf("no credentials set: %w", auth.ErrLoginRequired)
 		}
 	}
 	if c.credentialsService.Credentials.ExpiresAt.Before(time.Now()) {
@@ -138,7 +139,7 @@ func (c *Ifc7ApiClient) getValidToken(ctx context.Context) (string, error) {
 		}
 	}
 	if c.credentialsService.Credentials.AccessToken == "" {
-		return "", fmt.Errorf("no valid access token")
+		return "", fmt.Errorf("no valid access token: %w", auth.ErrLoginRequired)
 	}
 	return c.credentialsService.Credentials.AccessToken, nil
 }

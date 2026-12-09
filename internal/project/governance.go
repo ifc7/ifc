@@ -11,6 +11,7 @@ import (
 	"github.com/Masterminds/semver/v3"
 
 	"github.com/ifc7/ifc/internal/client"
+	"github.com/ifc7/ifc/internal/pkg/httperr"
 	"github.com/ifc7/ifc/pkg/governance/check"
 	"github.com/ifc7/ifc/pkg/governance/policy"
 	"github.com/ifc7/ifc/pkg/governance/ruleset"
@@ -85,6 +86,13 @@ type CheckReport struct {
 	Baseline *BaselineInfo `json:"baseline,omitempty"`
 	*check.Result
 	Error string `json:"error,omitempty"`
+	// err is the error behind Error, kept so the CLI can choose an exit status.
+	err error
+}
+
+// Err returns the error that stopped this check, or nil.
+func (r *CheckReport) Err() error {
+	return r.err
 }
 
 // Blocked reports whether a blocking gate failed, or with strict any gate.
@@ -161,7 +169,7 @@ func (p *Project) Check(ctx context.Context, t CheckTarget, local check.Policy, 
 		rep.Name, rep.Ref = t.Owned.Name, t.Owned.Ref
 	}
 	fail := func(err error) *CheckReport {
-		rep.Error = err.Error()
+		rep.Error, rep.err = err.Error(), err
 		return rep
 	}
 	raw, typ, _, err := readSpecFile(t.Path)
@@ -189,7 +197,7 @@ func (p *Project) Check(ctx context.Context, t CheckTarget, local check.Policy, 
 			return fail(fmt.Errorf("fetch effective policy for %s: %w", t.Owned.Ref, err))
 		}
 		if status != http.StatusOK {
-			return fail(fmt.Errorf("fetch effective policy for %s: %s", t.Owned.Ref, policyStatusHint(status)))
+			return fail(fmt.Errorf("fetch effective policy for %s: %w%s", t.Owned.Ref, httperr.Status(status), policyStatusHint(status)))
 		}
 		pol = check.Policy{
 			Ruleset:        []byte(ep.Ruleset.Document),
@@ -279,7 +287,7 @@ func (p *Project) baselineRelease(ctx context.Context, id client.InterfaceId, st
 			return nil, "", err
 		}
 		if rels.StatusCode() != http.StatusOK || rels.JSON200 == nil {
-			return nil, "", fmt.Errorf("list releases: HTTP %d", rels.StatusCode())
+			return nil, "", fmt.Errorf("list releases: %w", httperr.Status(rels.StatusCode()))
 		}
 		var best *semver.Version
 		for i, r := range *rels.JSON200 {
@@ -295,7 +303,7 @@ func (p *Project) baselineRelease(ctx context.Context, id client.InterfaceId, st
 			return nil, "", err
 		}
 		if ifc.StatusCode() != http.StatusOK || ifc.JSON200 == nil {
-			return nil, "", fmt.Errorf("fetch interface: HTTP %d", ifc.StatusCode())
+			return nil, "", fmt.Errorf("fetch interface: %w", httperr.Status(ifc.StatusCode()))
 		}
 		rel = ifc.JSON200.LatestRelease
 	}
@@ -307,7 +315,7 @@ func (p *Project) baselineRelease(ctx context.Context, id client.InterfaceId, st
 		return nil, "", err
 	}
 	if rev.StatusCode() != http.StatusOK || rev.JSON200 == nil {
-		return nil, "", fmt.Errorf("fetch release %s: HTTP %d", rel.SemanticVersion, rev.StatusCode())
+		return nil, "", fmt.Errorf("fetch release %s: %w", rel.SemanticVersion, httperr.Status(rev.StatusCode()))
 	}
 	spec, err := base64Decode(rev.JSON200.Specification)
 	if err != nil {
@@ -316,16 +324,18 @@ func (p *Project) baselineRelease(ctx context.Context, id client.InterfaceId, st
 	return spec, rel.SemanticVersion, nil
 }
 
+// policyStatusHint explains an HTTP status from the effective-policy endpoint. It
+// follows the status in the error message.
 func policyStatusHint(status int) string {
 	switch status {
 	case http.StatusUnauthorized:
-		return "HTTP 401 (log in with ifc login, or set IFC_TOKEN)"
+		return " (log in with ifc login, or set IFC_TOKEN)"
 	case http.StatusForbidden:
-		return "HTTP 403 (this login or token cannot read the interface's governance policy)"
+		return " (this login or token cannot read the interface's governance policy)"
 	case http.StatusNotFound:
-		return "HTTP 404 (the interface does not exist, or the hub does not support governance)"
+		return " (the interface does not exist, or the hub does not support governance)"
 	}
-	return fmt.Sprintf("HTTP %d", status)
+	return ""
 }
 
 // ErrGateBlocked is returned when a gate blocks a checked interface.

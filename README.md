@@ -187,7 +187,7 @@ JSON Schema interfaces and specifications with external `$ref`s are not supporte
 
 The format is detected from the file, or set with `--format`. `--interface <name|file>` binds the collection to a specification: Arazzo steps and Postman and OpenCollection requests are checked against its OpenAPI operations, and a test suite's schemas can `$ref` the interface schema by its `$id`. Those checks are warnings. `--strict` fails on warnings too, and `--json` prints a JSON report.
 
-Exits 0 when there are no errors, 2 when there are, and 1 for any other error.
+Exits 0 when there are no errors and 2 when there are. Other failures exit with the codes in [Exit status](#exit-status).
 
 ---
 
@@ -215,7 +215,7 @@ ifc lint api/v0.yaml --baseline old.yaml --breaking block --fail-on warn --new-o
 | `-v, --verbose` | Print the plugin's raw findings, waived and out-of-scope findings, and changes. |
 | `--json` | Print one report to stdout: `passed`, and per interface the policy, baseline, score, findings with their status (`open`, `waived`, `ignored`, `ignored-counted`), out-of-scope findings, changes and the gate outcome. |
 
-`ifc lint` exits with 0 when every interface was linted and no blocking gate failed, 2 when a gate blocked, and 1 for any other error. Without gates, a low score never fails it.
+`ifc lint` exits with 0 when every interface was linted and no blocking gate failed, and 2 when a gate blocked. When an interface could not be linted, it exits 4 if every such failure was an authentication error, 5 if every one was a hub outage, and 1 otherwise (see [Exit status](#exit-status)). Without gates, a low score never fails it.
 
 The check itself is `pkg/governance/check`, the same lint, compare, scope, waiver and gate steps the hub runs on a push. Like the hub, `--gate push` compares with the latest release and `--gate release` with the highest release below `--release-version`. One difference remains: for a `scope: new` gate the hub lints the baseline release with the changes recorded when it was pushed, which the CLI doesn't have, so change-scoped rules apply to the whole baseline document. That can only make the CLI count fewer findings as new when a policy has change-scoped rules.
 
@@ -247,6 +247,23 @@ ifc push --non-interactive --json > result.json
 | `IFC_HUB_URL` | Hub base URL (default `https://ifc7.dev`; the API is at `<IFC_HUB_URL>/api/v0/`). Refs in `ifc.yaml` keep their canonical host. |
 | `CI` | `true` or `1` turns on `--non-interactive`. |
 | `NO_COLOR` / `CLICOLOR_FORCE=1` | Turn colored output off / force it on. |
+
+### Exit status
+
+Every command exits with one of these codes, so a pipeline can tell "retry later" from "fix the configuration". `ifc --help` prints the same table.
+
+| Code | Meaning | Examples |
+| --- | --- | --- |
+| 0 | Success | Every interface pushed or up to date; lint passed |
+| 1 | Unexpected error | Unreadable file, invalid ifc.yaml, a bug in ifc |
+| 2 | Policy failure | Lint gate blocked, collection invalid |
+| 4 | Authentication or permission | Not logged in, login expired, IFC_TOKEN rejected, HTTP 401 or 403 |
+| 5 | Hub unavailable | Connection failure, timeout, HTTP 429 or 5xx |
+| 64 | Usage error | Unknown command or flag, wrong number of arguments |
+
+These codes are stable: a code keeps its meaning in later releases. New codes may be added, so treat any non-zero code you do not recognize as a failure.
+
+After an error, `ifc` prints a hint on the next line when there is a clear next step, such as `Run 'ifc login', or set IFC_TOKEN.` A crash prints `internal error` with a link for reporting it and exits 1; run the command again with `--verbose`, where it has that flag, to include the stack trace.
 
 ---
 

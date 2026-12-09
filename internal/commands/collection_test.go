@@ -58,11 +58,11 @@ func TestCollectionValidate(t *testing.T) {
 		t.Fatalf("report = %+v", rep)
 	}
 	_, _, err = runIfc(t, "collection", "validate", good, "--interface", oas, "--strict")
-	wantExit(t, err, exitCollectionInvalid)
+	wantExit(t, err, ExitPolicy)
 
 	bad := writeTemp(t, "bad.json", `{"info":{"name":"x","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[{"name":"r"}]}`)
 	stdout, _, err = runIfc(t, "collection", "validate", bad)
-	wantExit(t, err, exitCollectionInvalid)
+	wantExit(t, err, ExitPolicy)
 	if !strings.Contains(stdout, "collection-schema") {
 		t.Fatalf("stdout = %q", stdout)
 	}
@@ -71,8 +71,8 @@ func TestCollectionValidate(t *testing.T) {
 	_, _, err = runIfc(t, "collection", "validate", unknown)
 	wantExit(t, err, 1)
 	_, _, err = runIfc(t, "collection", "validate", good, "--format", "raml")
-	wantExit(t, err, 1)
+	wantExit(t, err, ExitUsage)
 	// --format overrides detection.
 	_, _, err = runIfc(t, "collection", "validate", good, "--format", "arazzo_1_0")
-	wantExit(t, err, exitCollectionInvalid)
+	wantExit(t, err, ExitPolicy)
 }

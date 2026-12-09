@@ -22,7 +22,9 @@ import (
 
 	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/client"
+	"github.com/ifc7/ifc/internal/pkg/crash"
 	"github.com/ifc7/ifc/internal/pkg/fileio"
+	"github.com/ifc7/ifc/internal/pkg/httperr"
 	"github.com/ifc7/ifc/internal/tui"
 	"github.com/ifc7/ifc/pkg/plugins/contract"
 	"github.com/ifc7/ifc/pkg/spec"
@@ -284,12 +286,12 @@ func (p *Project) Fetch(ctx context.Context, params FetchParams) error {
 		refs = ownedFetchRefs(p.config)
 	}
 	for _, ref := range refs {
-		g.Go(func() error {
+		g.Go(crash.Guard(func() error {
 			if err := p.fetch(ctx, ref, &mu, sem); err != nil {
 				return fmt.Errorf("error fetching ref %s: %w", ref, err)
 			}
 			return nil
-		})
+		}))
 	}
 	return g.Wait()
 }
@@ -494,7 +496,7 @@ func (p *Project) resolveRef(ctx context.Context, ref string) (string, error) {
 			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
 		}
 		if status != http.StatusOK {
-			return "", fmt.Errorf("%w: error fetching interface %s: HTTP %d", ErrInvalidRef, ref, status)
+			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, httperr.Status(status))
 		}
 		return parsed.canonical(), nil
 	}
@@ -504,7 +506,7 @@ func (p *Project) resolveRef(ctx context.Context, ref string) (string, error) {
 			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
 		}
 		if i.StatusCode() != http.StatusOK {
-			return "", fmt.Errorf("%w: error fetching interface %s: HTTP %d", ErrInvalidRef, ref, i.StatusCode())
+			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, httperr.Status(i.StatusCode()))
 		}
 		if i.JSON200 == nil {
 			return "", fmt.Errorf("%w: error fetching interface %s: unexpected response body", ErrInvalidRef, ref)
@@ -526,7 +528,7 @@ func (p *Project) resolveRefToID(ctx context.Context, ref string) (client.Interf
 			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
 		}
 		if status != http.StatusOK {
-			return "", fmt.Errorf("%w: error fetching interface %s: HTTP %d", ErrInvalidRef, ref, status)
+			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, httperr.Status(status))
 		}
 		if meta == nil || meta.Id == "" {
 			return "", fmt.Errorf("%w: error fetching interface %s: response body is nil", ErrInvalidRef, ref)
@@ -539,7 +541,7 @@ func (p *Project) resolveRefToID(ctx context.Context, ref string) (client.Interf
 			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
 		}
 		if response.StatusCode() != http.StatusOK {
-			return "", fmt.Errorf("%w: error fetching interface %s: HTTP %d", ErrInvalidRef, ref, response.StatusCode())
+			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, httperr.Status(response.StatusCode()))
 		}
 		return response.JSON200.Id, nil
 	}
@@ -565,24 +567,24 @@ func (p *Project) fetch(ctx context.Context, ref string, mu *sync.Mutex, sem *se
 	g, gctx := errgroup.WithContext(ctx)
 	var revisions []client.InterfaceRevision
 	if !skipRevisions {
-		g.Go(func() error {
+		g.Go(crash.Guard(func() error {
 			revs, err := p.collectRevisions(gctx, ifc, mu, sem)
 			if err != nil {
 				return err
 			}
 			revisions = revs
 			return nil
-		})
+		}))
 	}
 	var releases []client.InterfaceRelease
-	g.Go(func() error {
+	g.Go(crash.Guard(func() error {
 		rels, err := p.loadReleases(gctx, ifc.Id, sem)
 		if err != nil {
 			return err
 		}
 		releases = rels
 		return nil
-	})
+	}))
 	if err := g.Wait(); err != nil {
 		return err
 	}
@@ -623,7 +625,7 @@ func (p *Project) loadInterface(ctx context.Context, ref string, sem *semaphore.
 			return client.Interface{}, fmt.Errorf("error fetching interface %s: %w", id, err)
 		}
 		if resp.StatusCode() != http.StatusOK {
-			return client.Interface{}, fmt.Errorf("error fetching interface %s: HTTP %d", id, resp.StatusCode())
+			return client.Interface{}, fmt.Errorf("error fetching interface %s: %w", id, httperr.Status(resp.StatusCode()))
 		}
 		if resp.JSON200 == nil {
 			return client.Interface{}, fmt.Errorf("error fetching interface %s: unexpected response body", id)
@@ -641,7 +643,7 @@ func (p *Project) collectRevisions(ctx context.Context, ifc client.Interface, mu
 		return nil, fmt.Errorf("error fetching revisions: %w", err)
 	}
 	if resp.StatusCode() != http.StatusOK {
-		return nil, fmt.Errorf("error fetching revisions: HTTP %d", resp.StatusCode())
+		return nil, fmt.Errorf("error fetching revisions: %w", httperr.Status(resp.StatusCode()))
 	}
 	if resp.JSON200 == nil {
 		return nil, fmt.Errorf("error fetching revisions: unexpected response body")
@@ -667,14 +669,14 @@ func (p *Project) collectRevisions(ctx context.Context, ifc client.Interface, mu
 	fetched := make([]client.InterfaceRevision, len(missing))
 	g, ctx := errgroup.WithContext(ctx)
 	for i, desc := range missing {
-		g.Go(func() error {
+		g.Go(crash.Guard(func() error {
 			rev, err := p.loadRevision(ctx, ifc.Id, desc.Id, sem)
 			if err != nil {
 				return err
 			}
 			fetched[i] = rev
 			return nil
-		})
+		}))
 	}
 	if err := g.Wait(); err != nil {
 		return nil, err
@@ -689,7 +691,7 @@ func (p *Project) loadRevision(ctx context.Context, interfaceID client.Interface
 			return client.InterfaceRevision{}, fmt.Errorf("error fetching revision: %w", err)
 		}
 		if getResp.StatusCode() != http.StatusOK {
-			return client.InterfaceRevision{}, fmt.Errorf("error fetching revision: HTTP %d", getResp.StatusCode())
+			return client.InterfaceRevision{}, fmt.Errorf("error fetching revision: %w", httperr.Status(getResp.StatusCode()))
 		}
 		if getResp.JSON200 == nil {
 			return client.InterfaceRevision{}, fmt.Errorf("error fetching revisions: unexpected response body")
@@ -706,7 +708,7 @@ func (p *Project) loadReleases(ctx context.Context, interfaceID client.Interface
 		return nil, fmt.Errorf("error fetching releases: %w", err)
 	}
 	if resp.StatusCode() != http.StatusOK {
-		return nil, fmt.Errorf("error fetching releases: HTTP %d", resp.StatusCode())
+		return nil, fmt.Errorf("error fetching releases: %w", httperr.Status(resp.StatusCode()))
 	}
 	if resp.JSON200 == nil {
 		return nil, fmt.Errorf("error fetching releases: unexpected response body")
@@ -967,7 +969,7 @@ func (s *pushSession) ensureUser(ctx context.Context, p *Project) error {
 		return fmt.Errorf("error fetching current user: %w", err)
 	}
 	if userResp.StatusCode() != http.StatusOK {
-		return fmt.Errorf("error fetching current user: HTTP %d", userResp.StatusCode())
+		return fmt.Errorf("error fetching current user: %w", httperr.Status(userResp.StatusCode()))
 	}
 	if userResp.JSON200 == nil {
 		return fmt.Errorf("error fetching current user: unexpected response body")
@@ -988,7 +990,7 @@ func (s *pushSession) loadOwnerChoices(ctx context.Context, p *Project) error {
 		return fmt.Errorf("error listing organizations: %w", err)
 	}
 	if orgsResp.StatusCode() != http.StatusOK {
-		return fmt.Errorf("error listing organizations: HTTP %d", orgsResp.StatusCode())
+		return fmt.Errorf("error listing organizations: %w", httperr.Status(orgsResp.StatusCode()))
 	}
 	if orgsResp.JSON200 == nil {
 		return fmt.Errorf("error listing organizations: unexpected response body")
@@ -1089,7 +1091,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 			return nil, fmt.Errorf("error creating interface %s: %w", own.Name, err)
 		}
 		if response.StatusCode() != http.StatusCreated {
-			return nil, fmt.Errorf("error creating interface %s: HTTP %d", own.Name, response.StatusCode())
+			return nil, fmt.Errorf("error creating interface %s: %w", own.Name, httperr.Status(response.StatusCode()))
 		}
 		if response.JSON201 == nil {
 			return nil, fmt.Errorf("error creating interface %s: unexpected response body", own.Name)
@@ -1129,7 +1131,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 				return messages, fmt.Errorf("error creating revision %s: %w", rev.Id, err)
 			}
 			if created.StatusCode() != http.StatusCreated {
-				return messages, fmt.Errorf("error creating revision %s: HTTP %d", rev.Id, created.StatusCode())
+				return messages, fmt.Errorf("error creating revision %s: %w", rev.Id, httperr.Status(created.StatusCode()))
 			}
 			if created.JSON201 == nil {
 				return messages, fmt.Errorf("error creating revision %s: unexpected response body", rev.Id)
@@ -1151,7 +1153,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 				return messages, fmt.Errorf("error creating release %s: %w", rel.SemanticVersion, err)
 			}
 			if created.StatusCode() != http.StatusCreated {
-				return messages, fmt.Errorf("error creating release %s: HTTP %d", rel.SemanticVersion, created.StatusCode())
+				return messages, fmt.Errorf("error creating release %s: %w", rel.SemanticVersion, httperr.Status(created.StatusCode()))
 			}
 			messages = append(messages, fmt.Sprintf("Pushed release %s for %q.", rel.SemanticVersion, own.Name))
 		}
@@ -1173,7 +1175,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 			return nil, fmt.Errorf("error fetching interface %s: %w", id, err)
 		}
 		if serverIfcResp.StatusCode() != http.StatusOK {
-			return nil, fmt.Errorf("error fetching interface %s: HTTP %d", id, serverIfcResp.StatusCode())
+			return nil, fmt.Errorf("error fetching interface %s: %w", id, httperr.Status(serverIfcResp.StatusCode()))
 		}
 		if serverIfcResp.JSON200 == nil {
 			return nil, fmt.Errorf("error fetching interface %s: unexpected response body", id)
@@ -1191,7 +1193,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 		return nil, fmt.Errorf("error fetching revisions: %w", err)
 	}
 	if serverRevisionsResp.StatusCode() != http.StatusOK {
-		return nil, fmt.Errorf("error fetching revisions: HTTP %d", serverRevisionsResp.StatusCode())
+		return nil, fmt.Errorf("error fetching revisions: %w", httperr.Status(serverRevisionsResp.StatusCode()))
 	}
 	if serverRevisionsResp.JSON200 == nil {
 		return nil, fmt.Errorf("error fetching revisions: unexpected response body")
@@ -1237,7 +1239,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 				return messages, fmt.Errorf("error creating revision %s: %w", rev.Id, err)
 			}
 			if created.StatusCode() != http.StatusCreated {
-				return messages, fmt.Errorf("error creating revision %s: HTTP %d", rev.Id, created.StatusCode())
+				return messages, fmt.Errorf("error creating revision %s: %w", rev.Id, httperr.Status(created.StatusCode()))
 			}
 			if created.JSON201 == nil {
 				return messages, fmt.Errorf("error creating revision %s: unexpected response body", rev.Id)
