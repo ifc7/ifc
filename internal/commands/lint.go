@@ -17,9 +17,6 @@ import (
 	"github.com/ifc7/ifc/pkg/plugins/contract"
 )
 
-// exitGateFailed is the exit status when a governance gate blocks.
-const exitGateFailed = 2
-
 var lintCmd = &cobra.Command{
 	Use:   "lint [name|path]...",
 	Short: "Lint interface specifications and check governance gates",
@@ -50,8 +47,9 @@ Gates from flags: --fail-on, --min-score, --breaking and --new-only add one bloc
 named "cli", with or without a hub policy.
 
 Exit status: 0 when every interface was linted and no blocking gate failed (with --strict,
-no gate failed at all), 2 when a gate blocked, 1 for any other error. Without gates a low
-score does not fail the command.
+no gate failed at all), 2 when a gate blocked. When an interface could not be linted, 4 if
+every such failure was an authentication error, 5 if every one was a hub outage, otherwise 1.
+See ifc --help for the full table. Without gates a low score does not fail the command.
 
 With --json, prints one JSON document to stdout, even on failure:
   {"passed", "interfaces": [{"name", "ref", "path", "policy", "baseline", "pluginId",
@@ -89,7 +87,7 @@ func runLint(cmd *cobra.Command, args []string) error {
 	f := lintOpts
 	opts, err := f.checkOptions(cmd)
 	if err != nil {
-		return err
+		return &UsageError{Err: err}
 	}
 	out := cmd.OutOrStdout()
 	messages := out
@@ -126,17 +124,24 @@ func runLint(cmd *cobra.Command, args []string) error {
 		return runErr
 	}
 	var failed []string
+	var errs []error
 	for _, r := range reports {
 		if r.Error != "" {
 			_, _ = fmt.Fprintln(messages, ui.Apply(ui.Error, fmt.Sprintf("%s: %s", r.Path, r.Error)))
 			failed = append(failed, r.Path)
+			errs = append(errs, r.Err())
 		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("lint failed for %s", strings.Join(failed, ", "))
+		// Exit 4 or 5 only when every failure has that cause, so a retry or a new
+		// login is suggested only when it would fix them all.
+		return &ExitError{
+			Code: commonExitCode(errs),
+			Err:  &summaryError{msg: fmt.Sprintf("lint failed for %s", strings.Join(failed, ", ")), errs: errs},
+		}
 	}
 	if blocked {
-		return &ExitError{Code: exitGateFailed, Err: project.ErrGateBlocked}
+		return &ExitError{Code: ExitPolicy, Err: project.ErrGateBlocked}
 	}
 	return nil
 }

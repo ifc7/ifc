@@ -34,6 +34,7 @@ type fakeHub struct {
 	created    []client.CreateRevisionRequest
 	forbidPush map[string]bool // interface ids whose revision POST returns 403
 	rejectAll  bool            // every request returns 401
+	statusAll  int             // when set, every request returns this status
 	requested  []string        // "METHOD path" of every request
 	nextID     int
 	// policies are the effective policies by interface id; an interface without one gets 404.
@@ -106,6 +107,10 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.requested = append(h.requested, r.Method+" "+r.URL.Path)
+	if h.statusAll != 0 {
+		writeJSON(w, h.statusAll, map[string]string{"message": http.StatusText(h.statusAll)})
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/r/") && r.Method == http.MethodGet {
 		// The ruleset locator is public and the CLI sends it no credentials.
 		if r.Header.Get("Authorization") != "" {
@@ -263,6 +268,7 @@ func runIfc(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	os.Stdout, os.Stderr = outFile, errFile
 	defer func() { os.Stdout, os.Stderr = origOut, origErr }()
 
+	prepareCommands(rootCmd)
 	rootCmd.SetArgs(args)
 	err = rootCmd.ExecuteContext(t.Context())
 	return readCapture(t, outFile), readCapture(t, errFile), err
