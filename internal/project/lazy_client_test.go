@@ -2,7 +2,10 @@ package project
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"sync"
 	"testing"
 
 	"go.uber.org/mock/gomock"
@@ -75,26 +78,65 @@ func TestProject_LazyClient(t *testing.T) {
 		}
 	})
 
-	t.Run("hub operations return ErrNotLoggedIn without credentials", func(t *testing.T) {
+	t.Run("hub operations without credentials reach the hub unauthenticated", func(t *testing.T) {
 		isolateCredentials(t)
 		t.Chdir(t.TempDir())
+
+		var mu sync.Mutex
+		var requests int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			requests++
+			mu.Unlock()
+			if got := r.Header.Get("Authorization"); got != "" {
+				t.Errorf("expected no Authorization header, got %q", got)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"not found"}`))
+		}))
+		t.Cleanup(srv.Close)
+		t.Setenv(internal.EnvHubURL, srv.URL)
 
 		proj, err := New()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := proj.Use(t.Context(), UseParams{Ref: "ifc7.dev/i/acme/pets"}); !errors.Is(err, client.ErrNotLoggedIn) {
-			t.Fatalf("Use() error = %v, want ErrNotLoggedIn", err)
+		// The fake hub answers 404, so Use fails, but only after the request was sent.
+		if err := proj.Use(t.Context(), UseParams{Ref: "ifc7.dev/i/acme/pets"}); err == nil {
+			t.Fatal("expected Use() to fail against a 404 hub")
 		}
 
-		// Concurrent fetch with multiple refs should safely return ErrNotLoggedIn.
+		// Concurrent fetch shares the single lazily created client.
+		first := proj.client
 		proj.config.Use = []Used{
 			{Ref: "ifc7.dev/i/acme/one"},
 			{Ref: "ifc7.dev/i/acme/two"},
 			{Ref: "ifc7.dev/i/acme/three"},
 		}
-		if err := proj.Fetch(t.Context(), FetchParams{}); !errors.Is(err, client.ErrNotLoggedIn) {
-			t.Fatalf("Fetch() error = %v, want ErrNotLoggedIn", err)
+		_ = proj.Fetch(t.Context(), FetchParams{})
+		if proj.client != first {
+			t.Fatal("expected the hub client to be created only once")
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if requests == 0 {
+			t.Fatal("expected requests to reach the hub")
+		}
+	})
+
+	t.Run("client creation error is returned on every call", func(t *testing.T) {
+		isolateCredentials(t)
+		t.Setenv(internal.EnvHubURL, "not-a-valid-url")
+
+		proj, err := New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err1 := proj.hubClient()
+		_, err2 := proj.hubClient()
+		if err1 == nil || err1 != err2 {
+			t.Fatalf("expected the same creation error twice, got %v and %v", err1, err2)
 		}
 	})
 

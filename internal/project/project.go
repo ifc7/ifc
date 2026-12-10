@@ -41,10 +41,11 @@ var (
 
 // Project holds the state of an ifc7 managed project
 type Project struct {
-	client   client.ClientWithResponsesIfc
-	clientMu sync.Mutex
-	config   Config
-	manifest Manifest
+	client     client.ClientWithResponsesIfc
+	clientOnce sync.Once
+	clientErr  error
+	config     Config
+	manifest   Manifest
 }
 
 // Option is a function that configures a Project
@@ -63,16 +64,20 @@ func New(opts ...Option) (*Project, error) {
 
 // hubClient returns the configured hub API client, creating it on first use.
 func (p *Project) hubClient() (client.ClientWithResponsesIfc, error) {
-	p.clientMu.Lock()
-	defer p.clientMu.Unlock()
-	if p.client != nil {
-		return p.client, nil
+	p.clientOnce.Do(func() {
+		if p.client != nil {
+			return // injected via WithClient
+		}
+		apiClient, err := client.NewAPIClient(context.Background())
+		if err != nil {
+			p.clientErr = err
+			return
+		}
+		p.client = apiClient
+	})
+	if p.clientErr != nil {
+		return nil, p.clientErr
 	}
-	apiClient, err := client.NewAPIClient(context.Background())
-	if err != nil {
-		return nil, err
-	}
-	p.client = apiClient
 	return p.client, nil
 }
 
@@ -83,7 +88,7 @@ func (p *Project) currentUserID(ctx context.Context) (client.UserId, error) {
 	}
 	userID, err := c.CurrentUserID(ctx)
 	if err != nil {
-		if errors.Is(err, client.ErrTokenRejected) || errors.Is(err, client.ErrNotLoggedIn) {
+		if errors.Is(err, client.ErrTokenRejected) {
 			return "", err
 		}
 		return "", fmt.Errorf("not authenticated (%w); run ifc login or set %s", err, internal.EnvToken)

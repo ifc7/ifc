@@ -47,13 +47,8 @@ func configureLogging(cmd *cobra.Command) {
 }
 
 func isVerbose(cmd *cobra.Command) bool {
-	if v, err := cmd.Flags().GetBool(verboseFlag); err == nil && v {
-		return true
-	}
-	if v, err := cmd.Root().PersistentFlags().GetBool(verboseFlag); err == nil && v {
-		return true
-	}
-	return false
+	v, _ := cmd.Root().PersistentFlags().GetBool(verboseFlag)
+	return v
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.

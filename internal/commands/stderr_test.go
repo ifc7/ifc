@@ -1,8 +1,11 @@
 package commands
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ifc7/ifc/internal"
@@ -15,6 +18,29 @@ func isolateNoAuth(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv(internal.EnvToken, "")
 	t.Setenv("NO_COLOR", "1")
+}
+
+// startAnonHub serves a hub that answers 401 to everything and records each request's
+// Authorization header.
+func startAnonHub(t *testing.T) func() []string {
+	t.Helper()
+	var mu sync.Mutex
+	var auths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auths = append(auths, r.Header.Get("Authorization"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"message":"unauthorized"}`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv(internal.EnvHubURL, srv.URL)
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string{}, auths...)
+	}
 }
 
 func TestLocalCommands_NoStderrNoiseWithoutLogin(t *testing.T) {
@@ -80,13 +106,14 @@ func TestVerboseFlag_EnablesDebugOutput(t *testing.T) {
 
 	t.Run("fetch --verbose logs credential read detail on stderr", func(t *testing.T) {
 		isolateNoAuth(t)
+		startAnonHub(t)
 		freshCheckout(t, "use:\n  - ref: ifc7.dev/i/acme/pets\nown: []\n", map[string]string{
 			"api.yaml": specYAML,
 		})
 
 		_, stderr, err := runIfc(t, "fetch", "--verbose")
-		if err == nil || !strings.Contains(err.Error(), "not logged in; run ifc login or set IFC_TOKEN") {
-			t.Fatalf("expected not logged in error, got: %v", err)
+		if err == nil {
+			t.Fatal("expected fetch to fail against a 401 hub")
 		}
 		if !strings.Contains(stderr, "failed to read client credentials") {
 			t.Fatalf("expected debug credential log on stderr, got:\n%s", stderr)
@@ -94,7 +121,7 @@ func TestVerboseFlag_EnablesDebugOutput(t *testing.T) {
 	})
 }
 
-func TestHubCommands_NotLoggedInError(t *testing.T) {
+func TestHubCommands_WithoutLoginSendUnauthenticatedRequests(t *testing.T) {
 	const specYAML = "openapi: 3.0.0\ninfo:\n  title: pets\n  version: 1.0.0\npaths: {}\n"
 
 	for _, tc := range []struct {
@@ -127,18 +154,28 @@ func TestHubCommands_NotLoggedInError(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateNoAuth(t)
+			auths := startAnonHub(t)
 			freshCheckout(t, tc.ifcYAML, map[string]string{"api.yaml": specYAML})
 
 			stdout, stderr, err := runIfc(t, tc.args...)
 			if err == nil {
-				t.Fatalf("%s expected error, got nil", tc.name)
+				t.Fatalf("%s expected error from 401 hub, got nil", tc.name)
 			}
 			msg := err.Error()
 			if tc.inStdout {
 				msg = stdout
 			}
-			if !strings.Contains(msg, "not logged in; run ifc login or set IFC_TOKEN") {
-				t.Fatalf("%s expected not logged in message, got err=%v stdout=%q", tc.name, err, stdout)
+			if !strings.Contains(msg, "HTTP 401") {
+				t.Fatalf("%s expected the hub's 401, got err=%v stdout=%q", tc.name, err, stdout)
+			}
+			got := auths()
+			if len(got) == 0 {
+				t.Fatalf("%s sent no request to the hub", tc.name)
+			}
+			for _, a := range got {
+				if a != "" {
+					t.Fatalf("%s sent Authorization header %q without a login", tc.name, a)
+				}
 			}
 			if strings.Contains(stderr, "failed to read client credentials") || strings.Contains(stderr, "writing file") {
 				t.Fatalf("%s leaked debug noise to stderr:\n%s", tc.name, stderr)

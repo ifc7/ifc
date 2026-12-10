@@ -268,21 +268,28 @@ func TestCanonicalLocatorURL(t *testing.T) {
 }
 
 func TestNewAPIClient_NoCredentials(t *testing.T) {
-	t.Run("missing credentials returns ErrNotLoggedIn and stays quiet at info level", func(t *testing.T) {
+	t.Run("missing credentials sends unauthenticated requests and stays quiet at info level", func(t *testing.T) {
 		isolateUserConfig(t)
 		t.Setenv(internal.EnvToken, "")
+		hub := &hubRecorder{}
+		srv := httptest.NewServer(hub)
+		t.Cleanup(srv.Close)
+		t.Setenv(internal.EnvHubURL, srv.URL)
 
 		var buf bytes.Buffer
 		prev := slog.Default()
 		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
 		t.Cleanup(func() { slog.SetDefault(prev) })
 
-		_, err := NewAPIClient(t.Context())
-		if !errors.Is(err, ErrNotLoggedIn) {
-			t.Fatalf("expected ErrNotLoggedIn, got %v", err)
+		c, err := NewAPIClient(t.Context())
+		if err != nil {
+			t.Fatalf("expected client without credentials, got %v", err)
 		}
-		if err.Error() != "not logged in; run ifc login or set IFC_TOKEN" {
-			t.Fatalf("unexpected error text: %q", err.Error())
+		if _, err := c.ListInterfacesWithResponse(t.Context(), nil); err != nil {
+			t.Fatalf("anonymous request failed: %v", err)
+		}
+		if got := hub.last(t).Header.Get("Authorization"); got != "" {
+			t.Fatalf("expected no Authorization header, got %q", got)
 		}
 		if buf.Len() != 0 {
 			t.Fatalf("expected empty info log output, got %q", buf.String())
@@ -298,9 +305,8 @@ func TestNewAPIClient_NoCredentials(t *testing.T) {
 		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 		t.Cleanup(func() { slog.SetDefault(prev) })
 
-		_, err := NewAPIClient(t.Context())
-		if !errors.Is(err, ErrNotLoggedIn) {
-			t.Fatalf("expected ErrNotLoggedIn, got %v", err)
+		if _, err := NewAPIClient(t.Context()); err != nil {
+			t.Fatalf("expected client without credentials, got %v", err)
 		}
 		if !strings.Contains(buf.String(), "failed to read client credentials") {
 			t.Fatalf("expected debug credential log, got %q", buf.String())
@@ -321,8 +327,8 @@ func TestNewAPIClient_NoCredentials(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error for corrupt credentials")
 		}
-		if errors.Is(err, ErrNotLoggedIn) {
-			t.Fatalf("expected parse error rather than ErrNotLoggedIn, got %v", err)
+		if errors.Is(err, auth.ErrCredentialsNotFound) {
+			t.Fatalf("expected parse error rather than not-found, got %v", err)
 		}
 	})
 }
