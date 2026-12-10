@@ -6,6 +6,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -26,7 +27,8 @@ var ErrTokenRejected = fmt.Errorf("%s was rejected by the hub (HTTP 401); it may
 
 // NewAPIClient creates a client for the hub API at $IFC_HUB_URL (default https://ifc7.dev).
 // A non-empty $IFC_TOKEN is sent as the bearer token on every request; the stored login
-// is then never read, written or refreshed. Otherwise the stored login is used when present.
+// is then never read, written or refreshed. Otherwise the stored login is used when present;
+// without one, requests are sent unauthenticated so public resources stay reachable.
 func NewAPIClient(ctx context.Context, opts ...ClientOption) (*Ifc7ApiClient, error) {
 	apiURL, err := internal.APIURL()
 	if err != nil {
@@ -45,10 +47,13 @@ func NewAPIClient(ctx context.Context, opts ...ClientOption) (*Ifc7ApiClient, er
 		client.credentialsService = credsService
 
 		err = client.credentialsService.ReadCredentials()
-		if err != nil {
-			slog.Warn("failed to read client credentials", "error", err.Error())
-		} else {
+		switch {
+		case err == nil:
 			opts = append(opts, WithRequestEditorFn(client.bearerTokenEditor()))
+		case errors.Is(err, auth.ErrCredentialsNotFound):
+			slog.Debug("failed to read client credentials; continuing unauthenticated", "error", err.Error())
+		default:
+			return nil, fmt.Errorf("failed to read client credentials: %w", err)
 		}
 	}
 	clientWithResponses, err := NewClientWithResponses(apiURL, opts...)
