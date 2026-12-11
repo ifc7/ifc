@@ -12,34 +12,52 @@ import (
 
 // WriteFile writes the given data to a file at the given path. It creates the file if it does not exist, and overwrites it if it does.
 // If directories in the file path do not exist, they are created.
+//
+// The write is atomic: data goes to a temporary file in the same directory, which is
+// flushed to disk and then renamed over filePath. A crash or a failed write leaves
+// either the old file or the new one, never a partly written file. An existing
+// file keeps its permissions; a new one is created with 0644.
 func WriteFile(data []byte, filePath string) error {
 	fmt.Fprintln(os.Stderr, "Writing file to", filePath)
-	if _, err := os.Stat(filePath); os.IsNotExist(err) {
-		dir := filepath.Dir(filePath)
-		err = os.MkdirAll(dir, 0777)
-		if err != nil {
-			return err
-		}
+	dir := filepath.Dir(filePath)
+	if err := os.MkdirAll(dir, 0777); err != nil {
+		return err
 	}
-	fo, err := os.Create(filePath)
+	mode := os.FileMode(0644)
+	if info, err := os.Stat(filePath); err == nil {
+		mode = info.Mode().Perm()
+	}
+
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(filePath)+".tmp-*")
 	if err != nil {
 		return err
 	}
+	tmpPath := tmp.Name()
+	committed := false
 	defer func() {
-		err = fo.Close()
+		if !committed {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+		}
 	}()
-	w := bufio.NewWriter(fo)
-	nn, err := w.Write(data)
-	if err != nil {
+
+	if _, err := tmp.Write(data); err != nil {
 		return err
 	}
-	if nn != len(data) {
-		return fmt.Errorf("wrote %d bytes, expected %d", nn, len(data))
-	}
-	if err = w.Flush(); err != nil {
+	if err := tmp.Chmod(mode); err != nil {
 		return err
 	}
-	return err
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, filePath); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 // ReadFile reads the file at the given path into memory and returns its contents as a byte slice.

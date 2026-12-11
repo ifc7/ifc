@@ -20,6 +20,11 @@ Run once per repository. Fails if ifc.yaml already exists.
 `,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		unlock, err := project.Lock()
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		if !projectIsInitialized() {
 			proj, err := project.New()
 			if err != nil {
@@ -37,6 +42,17 @@ Run once per repository. Fails if ifc.yaml already exists.
 
 func init() {
 	rootCmd.AddCommand(initCmd)
+}
+
+// lockProject takes the project lock for a command that changes project files, so
+// two runs in one workspace can't overwrite each other. Outside a project there is
+// nothing to protect and project.Load reports the error, so no lock is taken and no
+// .ifc folder is created.
+func lockProject() (unlock func(), err error) {
+	if !projectIsInitialized() {
+		return func() {}, nil
+	}
+	return project.Lock()
 }
 
 func projectIsInitialized() bool {
