@@ -3,6 +3,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -37,9 +38,14 @@ Build Time: %s`,
 func Execute() {
 	err := rootCmd.Execute()
 	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, ui.Apply(ui.Error, fmt.Sprintf("Error: %v", err)))
+		printError(os.Stderr, err)
 		os.Exit(exitCode(err))
 	}
+}
+
+// printError writes the final "Error: ..." line to w.
+func printError(w io.Writer, err error) {
+	_, _ = fmt.Fprintln(w, ui.ApplyTo(w, ui.Error, fmt.Sprintf("Error: %v", err)))
 }
 
 // ExitError is an error with its own exit status.
@@ -64,6 +70,8 @@ func init() {
 	rootCmd.CompletionOptions.HiddenDefaultCmd = true
 	rootCmd.PersistentFlags().Bool(nonInteractiveFlag, false,
 		"never prompt; fail where input is needed (implied when CI=true or stdin is not a terminal)")
+	rootCmd.PersistentFlags().BoolVar(&ui.NoColor, "no-color", false,
+		"disable colored output (also NO_COLOR=1 or TERM=dumb)")
 	//cobra.OnInitialize(initConfig)
 	//rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is ./ifc/config.yaml)")
 }
