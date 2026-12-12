@@ -14,6 +14,12 @@ const (
 	// EnvHubURL overrides the base URL of the hub that requests are sent to.
 	// It selects a server only; refs in ifc.yaml keep their canonical host.
 	EnvHubURL = "IFC_HUB_URL"
+	// EnvTimeout limits how long a whole command may run, as a Go duration such as
+	// "90s" or "5m". The --timeout flag wins over it; 0 or unset means no limit.
+	EnvTimeout = "IFC_TIMEOUT"
+	// EnvRetries is how many times a failed safe hub request is tried again (default 3,
+	// 0 turns retries off). The --retries flag wins over it.
+	EnvRetries = "IFC_RETRIES"
 	// DefaultHubURL is the hub base URL used when EnvHubURL is unset.
 	DefaultHubURL = "https://" + DefaultAPIHost
 

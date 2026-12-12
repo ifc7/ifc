@@ -1,13 +1,17 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
 	"github.com/ifc7/ifc/internal"
+	"github.com/ifc7/ifc/internal/httpx"
 	"github.com/ifc7/ifc/internal/ui"
 )
 
@@ -27,19 +31,48 @@ Build Version: %s
 Git Commit: %s
 Build Time: %s`,
 		internal.BuildVersion, internal.GitCommit, internal.BuildTime),
-	Version:       internal.BuildVersion,
-	SilenceUsage:  true,
-	SilenceErrors: true,
+	Version:           internal.BuildVersion,
+	SilenceUsage:      true,
+	SilenceErrors:     true,
+	PersistentPreRunE: beforeEachCommand,
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
 func Execute() {
-	err := rootCmd.Execute()
+	// Ctrl-C or SIGTERM cancels the command's context, so hub calls stop and the
+	// command returns; ifc then exits with ExitInterrupted.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// After the first signal, restore the default handling: a second Ctrl-C kills ifc
+	// at once if a command does not stop.
+	context.AfterFunc(ctx, stop)
+	err := interruptedError(ctx, rootCmd.ExecuteContext(ctx))
+	stop()
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, ui.Apply(ui.Error, fmt.Sprintf("Error: %v", err)))
 		os.Exit(exitCode(err))
 	}
+}
+
+// beforeEachCommand reads the network settings shared by every command.
+func beforeEachCommand(cmd *cobra.Command, args []string) error {
+	if err := applyRetries(cmd, args); err != nil {
+		return err
+	}
+	return applyTimeout(cmd, args)
+}
+
+// ExitInterrupted is the exit status after Ctrl-C or SIGTERM: 128 + SIGINT, as shells report it.
+const ExitInterrupted = 130
+
+// interruptedError turns the error of a command stopped by a signal into an
+// "interrupted" error with exit status ExitInterrupted. ctx is the signal context.
+// A command that finished without an error keeps its success.
+func interruptedError(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() == nil {
+		return err
+	}
+	return &ExitError{Code: ExitInterrupted, Err: errors.New("interrupted")}
 }
 
 // ExitError is an error with its own exit status.
@@ -64,6 +97,10 @@ func init() {
 	rootCmd.CompletionOptions.HiddenDefaultCmd = true
 	rootCmd.PersistentFlags().Bool(nonInteractiveFlag, false,
 		"never prompt; fail where input is needed (implied when CI=true or stdin is not a terminal)")
+	rootCmd.PersistentFlags().Duration(timeoutFlag, 0,
+		"stop the command after this long, e.g. 90s or 5m; 0 means no limit (env IFC_TIMEOUT)")
+	rootCmd.PersistentFlags().Int(retriesFlag, httpx.DefaultRetries,
+		"retry a failed read from the hub this many times, 0 to 10 (env IFC_RETRIES)")
 	//cobra.OnInitialize(initConfig)
 	//rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is ./ifc/config.yaml)")
 }

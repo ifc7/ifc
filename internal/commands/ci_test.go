@@ -228,7 +228,13 @@ func (h *fakeHub) requests() []string {
 // user config dir so no stored login is used.
 func startHub(t *testing.T, hub *fakeHub) {
 	t.Helper()
-	srv := httptest.NewServer(hub)
+	startHubHandler(t, hub)
+}
+
+// startHubHandler is startHub for any handler, such as a fakeHub wrapped to fail.
+func startHubHandler(t *testing.T, h http.Handler) {
+	t.Helper()
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	t.Setenv(internal.EnvHubURL, srv.URL)
 	t.Setenv(internal.EnvToken, testToken)
