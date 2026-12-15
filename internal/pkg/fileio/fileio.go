@@ -4,8 +4,8 @@ package fileio
 
 import (
 	"bufio"
-	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 )
@@ -18,7 +18,7 @@ import (
 // either the old file or the new one, never a partly written file. An existing
 // file keeps its permissions; a new one is created with 0644.
 func WriteFile(data []byte, filePath string) error {
-	fmt.Fprintln(os.Stderr, "Writing file to", filePath)
+	slog.Debug("writing file", "path", filePath)
 	dir := filepath.Dir(filePath)
 	if err := os.MkdirAll(dir, 0777); err != nil {
 		return err
@@ -90,7 +90,7 @@ func DirExists(path string) bool {
 			return false // Path does not exist
 		}
 		// Handle other potential errors like permission issues
-		fmt.Fprintf(os.Stderr, "Error during os.Stat for path %s: %v\n", path, err)
+		slog.Debug("error checking directory", "path", path, "error", err)
 		return false
 	}
 	return info.IsDir() // Returns true if it is a directory
@@ -104,7 +104,8 @@ func FileExists(path string) bool {
 			return false // Path does not exist
 		}
 		// Handle other potential errors like permission issues
-		fmt.Fprintf(os.Stderr, "Error during os.Stat for path %s: %v\n", path, err)
+		slog.Debug("error checking file", "path", path, "error", err)
+		return false
 	}
 	return !info.IsDir()
 }
