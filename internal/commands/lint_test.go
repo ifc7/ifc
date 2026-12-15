@@ -211,7 +211,7 @@ func TestLintGatePushBlocksOnTheHubsGates(t *testing.T) {
 	// The human report names each gate.
 	stdout, _, err = runIfc(t, "lint", "rest-api", "--gate", "push")
 	wantExit(t, err, exitGateFailed)
-	for _, want := range []string{"gates (push):", "✗ no-errors (blocking): 2 unwaived finding(s) at error or above", "✗ no-breaking (blocking): 1 breaking change(s) against 1.0.0", "compared: release 1.0.0"} {
+	for _, want := range []string{"gates (push):", "[fail] no-errors (blocking): 2 unwaived finding(s) at error or above", "[fail] no-breaking (blocking): 1 breaking change(s) against 1.0.0", "compared: release 1.0.0"} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("stdout lacks %q:\n%s", want, stdout)
 		}
@@ -257,7 +257,7 @@ func TestLintAdvisoryGateFailsOnlyWithStrict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lint: %v\n%s", err, stdout)
 	}
-	if !strings.Contains(stdout, "✗ advice (advisory)") {
+	if !strings.Contains(stdout, "[fail] advice (advisory)") {
 		t.Fatalf("stdout = %s", stdout)
 	}
 	_, _, err = runIfc(t, "lint", "--gate", "push", "--strict", "rest-api")
@@ -329,7 +329,7 @@ func TestLintCommandLineGatesWithoutAHub(t *testing.T) {
 	}
 	stdout, _, err = runIfc(t, "lint", "after.yaml", "--min-score", "100")
 	wantExit(t, err, exitGateFailed)
-	if !strings.Contains(stdout, "✗ cli (blocking): score") {
+	if !strings.Contains(stdout, "[fail] cli (blocking): score") {
 		t.Fatalf("stdout = %s", stdout)
 	}
 	stdout, _, err = runIfc(t, "lint", "after.yaml", "--breaking", "block", "--baseline", "before.yaml", "--json")

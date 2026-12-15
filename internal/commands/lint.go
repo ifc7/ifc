@@ -263,9 +263,9 @@ func printCheck(w io.Writer, r *project.CheckReport, verbose bool) {
 	if o := res.Outcome; o != nil {
 		_, _ = fmt.Fprintf(w, "  %s\n", ui.KeyHints(fmt.Sprintf("gates (%s):", o.Stage)))
 		for _, g := range o.Gates {
-			mark, style := "✓", ui.Success
+			mark, style := ui.OKMark(w), ui.Success
 			if !g.Passed {
-				mark, style = "✗", ui.Error
+				mark, style = ui.FailMark(w), ui.Error
 				if g.Enforcement != policy.EnforcementBlocking {
 					style = ui.Warning
 				}
@@ -278,7 +278,7 @@ func printCheck(w io.Writer, r *project.CheckReport, verbose bool) {
 			if len(reasons) > 0 {
 				line += ": " + strings.Join(reasons, "; ")
 			}
-			_, _ = fmt.Fprintf(w, "    %s\n", ui.Apply(style, line))
+			_, _ = fmt.Fprintf(w, "    %s\n", ui.ApplyTo(w, style, line))
 		}
 	}
 	if verbose {
