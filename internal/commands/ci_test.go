@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -265,8 +266,12 @@ func runIfc(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	resetCommands(t, rootCmd)
 	outFile, errFile := captureFile(t, "stdout"), captureFile(t, "stderr")
 	origOut, origErr := os.Stdout, os.Stderr
+	prevLogger := slog.Default()
 	os.Stdout, os.Stderr = outFile, errFile
-	defer func() { os.Stdout, os.Stderr = origOut, origErr }()
+	defer func() {
+		slog.SetDefault(prevLogger)
+		os.Stdout, os.Stderr = origOut, origErr
+	}()
 
 	prepareCommands(rootCmd)
 	rootCmd.SetArgs(args)
