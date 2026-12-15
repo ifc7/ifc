@@ -17,6 +17,11 @@ var (
 	IfcManifestPath = path.Join(IfcFolder, IfcManifestFile)
 )
 
+// JSONSchemaVersion is the version of the shape of ifc's JSON output, shown by
+// `ifc version --json`. It goes up only when a field is removed or changes
+// meaning; adding a field does not change it.
+const JSONSchemaVersion = 1
+
 var (
 	BuildVersion = "dev"
 	GitCommit    = "none"
