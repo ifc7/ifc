@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -14,6 +15,8 @@ import (
 	"github.com/ifc7/ifc/internal/httpx"
 	"github.com/ifc7/ifc/internal/ui"
 )
+
+const verboseFlag = "verbose"
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
@@ -37,6 +40,19 @@ Build Time: %s`,
 	PersistentPreRunE: beforeEachCommand,
 }
 
+func configureLogging(cmd *cobra.Command) {
+	level := slog.LevelInfo
+	if isVerbose(cmd) {
+		level = slog.LevelDebug
+	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level})))
+}
+
+func isVerbose(cmd *cobra.Command) bool {
+	v, _ := cmd.Root().PersistentFlags().GetBool(verboseFlag)
+	return v
+}
+
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
 func Execute() {
@@ -54,8 +70,9 @@ func Execute() {
 	}
 }
 
-// beforeEachCommand reads the network settings shared by every command.
+// beforeEachCommand sets up logging (--verbose) and reads the network settings shared by every command.
 func beforeEachCommand(cmd *cobra.Command, args []string) error {
+	configureLogging(cmd)
 	if err := applyRetries(cmd, args); err != nil {
 		return err
 	}
@@ -97,6 +114,7 @@ func init() {
 	rootCmd.CompletionOptions.HiddenDefaultCmd = true
 	rootCmd.PersistentFlags().Bool(nonInteractiveFlag, false,
 		"never prompt; fail where input is needed (implied when CI=true or stdin is not a terminal)")
+	rootCmd.PersistentFlags().Bool(verboseFlag, false, "enable verbose debug logging to stderr")
 	rootCmd.PersistentFlags().Duration(timeoutFlag, 0,
 		"stop the command after this long, e.g. 90s or 5m; 0 means no limit (env IFC_TIMEOUT)")
 	rootCmd.PersistentFlags().Int(retriesFlag, httpx.DefaultRetries,
