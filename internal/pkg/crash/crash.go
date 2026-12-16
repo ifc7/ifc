@@ -1,6 +1,6 @@
 // Package crash turns panics into errors, so a bug ends the CLI with a clear
-// "internal error" and exit status 1 instead of Go's default status 2, which
-// ifc reserves for policy failures such as a blocked lint gate.
+// "internal error" and its own exit status instead of Go's default status 2,
+// which ifc uses for incorrect usage.
 //
 // A panic can only be recovered in the goroutine that raised it, so every
 // goroutine that runs non-trivial code recovers with Guard or Recover.

@@ -37,8 +37,8 @@ Formats (detected from the file, or set with --format):
 Arazzo steps and Postman and OpenCollection requests are checked against the OpenAPI operations,
 and a test suite's schemas can $ref the interface schema by its $id. These checks are warnings.
 
-Exit status: 0 when there are no errors (with --strict, no findings at all), 2 when there are,
-1 for any other error.
+Exit status: 0 when there are no errors (with --strict, no findings at all), 3 when there are.
+Other failures exit with the codes in ifc --help.
 `,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {

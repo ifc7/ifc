@@ -23,7 +23,7 @@ func (panicPlugin) Generate(contract.GenerationInput) (contract.GenerationOutput
 }
 
 // A plugin runs in its own goroutine, where a panic would end the process with
-// Go's exit status 2, the status ifc uses for a blocked gate. The runner must
+// Go's exit status 2, the status ifc uses for incorrect usage. The runner must
 // return it as an error instead.
 func TestRegistry_PluginPanicIsAnError(t *testing.T) {
 	r := &Registry{

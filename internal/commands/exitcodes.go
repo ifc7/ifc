@@ -26,16 +26,18 @@ import (
 const (
 	// ExitOK means the command did everything it was asked to.
 	ExitOK = 0
-	// ExitFailure is an unexpected or generic error, including a bug in ifc.
+	// ExitFailure is a general error: any failure that no other code describes.
 	ExitFailure = 1
+	// ExitUsage means the command line was wrong.
+	ExitUsage = 2
 	// ExitPolicy means a check ran and failed: a lint gate blocked or a collection is invalid.
-	ExitPolicy = 2
+	ExitPolicy = 3
 	// ExitAuth means credentials are missing, rejected or lack permission.
 	ExitAuth = 4
 	// ExitUnavailable means the hub could not be reached or could not serve the request.
 	ExitUnavailable = 5
-	// ExitUsage means the command line was wrong.
-	ExitUsage = 64
+	// ExitInternal means ifc itself failed: a recovered panic, which is a bug.
+	ExitInternal = 6
 )
 
 // exitStatus documents one exit status.
@@ -49,11 +51,12 @@ type exitStatus struct {
 // repeats it; TestReadmeExitStatusTable keeps the two in step.
 var exitStatuses = []exitStatus{
 	{ExitOK, "Success", "Every interface pushed or up to date; lint passed"},
-	{ExitFailure, "Unexpected error", "Unreadable file, invalid ifc.yaml, a bug in ifc"},
+	{ExitFailure, "General error", "Unreadable file, invalid ifc.yaml, any failure that does not fit another code"},
+	{ExitUsage, "Incorrect usage", "Unknown command or flag, wrong number of arguments"},
 	{ExitPolicy, "Policy failure", "Lint gate blocked, collection invalid"},
 	{ExitAuth, "Authentication or permission", "Not logged in, login expired, IFC_TOKEN rejected, HTTP 401 or 403"},
 	{ExitUnavailable, "Hub unavailable", "Connection failure, timeout, HTTP 429 or 5xx"},
-	{ExitUsage, "Usage error", "Unknown command or flag, wrong number of arguments"},
+	{ExitInternal, "Internal error", "A crash, which is a bug in ifc"},
 }
 
 // exitStatusStability is the compatibility promise for the table.
@@ -112,7 +115,7 @@ func exitCode(err error) int {
 	}
 	var pe *crash.PanicError
 	if errors.As(err, &pe) {
-		return ExitFailure
+		return ExitInternal
 	}
 	if isUsageError(err) {
 		return ExitUsage
@@ -127,8 +130,14 @@ func exitCode(err error) int {
 }
 
 // commonExitCode is the exit status shared by every error in errs, or
-// ExitFailure when they differ.
+// ExitFailure when they differ. A crash is the exception: one is enough for
+// ExitInternal, so a bug in ifc is never hidden behind another failure.
 func commonExitCode(errs []error) int {
+	for _, err := range errs {
+		if exitCode(err) == ExitInternal {
+			return ExitInternal
+		}
+	}
 	code := ExitFailure
 	for i, err := range errs {
 		c := exitCode(err)
@@ -290,11 +299,7 @@ func errorHint(cmd *cobra.Command, err error, code int) string {
 			return fmt.Sprintf("The hub at %s is limiting requests; try again later.", hub)
 		}
 		return fmt.Sprintf("The hub at %s is unavailable; check your network connection, or try again later.", hub)
-	case ExitFailure:
-		var pe *crash.PanicError
-		if !errors.As(err, &pe) {
-			return ""
-		}
+	case ExitInternal:
 		h := fmt.Sprintf("This is a bug in ifc. Please report it at %s with the command you ran and the output of 'ifc --version'.", reportIssueURL)
 		if !verboseRequested(cmd) && hasVerboseFlag(cmd) {
 			h += " Run the command again with --verbose to include the stack trace."

@@ -25,6 +25,27 @@ import (
 	"github.com/ifc7/ifc/pkg/plugins/runner"
 )
 
+// TestExitStatusValues pins the numbers, which are a contract with CI scripts.
+// The other tests use the constants, so only this one catches a renumbering.
+func TestExitStatusValues(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		got, want int
+	}{
+		{"ExitOK", ExitOK, 0},
+		{"ExitFailure", ExitFailure, 1},
+		{"ExitUsage", ExitUsage, 2},
+		{"ExitPolicy", ExitPolicy, 3},
+		{"ExitAuth", ExitAuth, 4},
+		{"ExitUnavailable", ExitUnavailable, 5},
+		{"ExitInternal", ExitInternal, 6},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s = %d, want %d", tt.name, tt.got, tt.want)
+		}
+	}
+}
+
 func TestExitCode(t *testing.T) {
 	netErr := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
 	urlErr := func(err error) error { return &url.Error{Op: "Get", URL: "https://ifc7.dev/i/a/b", Err: err} }
@@ -53,8 +74,8 @@ func TestExitCode(t *testing.T) {
 		{"request timeout", urlErr(context.DeadlineExceeded), ExitUnavailable},
 		// A local time budget is not a hub outage.
 		{"plugin budget", fmt.Errorf("%w: %w", runner.ErrBudgetExceeded, context.DeadlineExceeded), ExitFailure},
-		{"panic", crash.New("boom"), ExitFailure},
-		{"panic of a network error", crash.New(netErr), ExitFailure},
+		{"panic", crash.New("boom"), ExitInternal},
+		{"panic of a network error", crash.New(netErr), ExitInternal},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,6 +99,10 @@ func TestCommonExitCode(t *testing.T) {
 		{"mixed", []error{auth401, down}, ExitFailure},
 		{"one generic", []error{down, errors.New("bad file")}, ExitFailure},
 		{"unknown cause", []error{down, nil}, ExitFailure},
+		{"all panics", []error{crash.New("boom"), crash.New("boom")}, ExitInternal},
+		// A bug in ifc is reported as one, whatever else failed.
+		{"panic first", []error{crash.New("boom"), down}, ExitInternal},
+		{"panic last", []error{auth401, errors.New("bad file"), fmt.Errorf("lint: %w", crash.New("boom"))}, ExitInternal},
 	}
 	for _, tt := range tests {
 		if got := commonExitCode(tt.errs); got != tt.want {
@@ -264,12 +289,12 @@ func addPanicCommand(t *testing.T) {
 	t.Cleanup(func() { rootCmd.RemoveCommand(c) })
 }
 
-// A panic must exit 1, not Go's default 2, which means "policy failure".
+// A panic must exit 6, not Go's default 2, which means "incorrect usage".
 func TestExitStatusPanic(t *testing.T) {
 	addPanicCommand(t)
 
 	code, stderr := runExit(t, "test-panic")
-	wantStatus(t, code, stderr, ExitFailure,
+	wantStatus(t, code, stderr, ExitInternal,
 		"Error: internal error: assignment to entry in nil map",
 		"This is a bug in ifc. Please report it at "+reportIssueURL,
 		"Run the command again with --verbose to include the stack trace.")
@@ -278,10 +303,24 @@ func TestExitStatusPanic(t *testing.T) {
 	}
 
 	code, stderr = runExit(t, "test-panic", "--verbose")
-	wantStatus(t, code, stderr, ExitFailure, "internal error", "goroutine ", "TestExitStatusPanic")
+	wantStatus(t, code, stderr, ExitInternal, "internal error", "goroutine ", "TestExitStatusPanic")
 	if strings.Contains(stderr, "Run the command again with --verbose") {
 		t.Errorf("suggests --verbose when it was given:\n%s", stderr)
 	}
+}
+
+// When one interface crashes a plugin and another fails for its own reason, lint
+// still reports the crash as a bug in ifc.
+func TestMixedFailuresReportThePanic(t *testing.T) {
+	errs := []error{httperr.Status(503), crash.New("boom")}
+	err := &ExitError{
+		Code: commonExitCode(errs),
+		Err:  &summaryError{msg: "lint failed for a.yaml, b.yaml", errs: errs},
+	}
+	var stderr strings.Builder
+	code := exitCode(err)
+	reportError(&stderr, nil, err, code)
+	wantStatus(t, code, stderr.String(), ExitInternal, "lint failed for a.yaml, b.yaml", "This is a bug in ifc.")
 }
 
 func TestLintExitStatusFollowsCause(t *testing.T) {
