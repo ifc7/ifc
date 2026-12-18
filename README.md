@@ -22,7 +22,16 @@ One simple tool for all your API and Schema needs.
 
 # Installation
 
-Prebuilt binaries for Linux and macOS (amd64, arm64) are attached to each [GitHub release](https://github.com/ifc7/ifc/releases), named `ifc_<version>_<os>_<arch>.tar.gz`:
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install ifc7/tap/ifc
+brew upgrade ifc   # later, to update
+```
+
+Homebrew also installs the bash, zsh and fish completions.
+
+Or download a prebuilt binary. Prebuilt binaries for Linux and macOS (amd64, arm64) are attached to each [GitHub release](https://github.com/ifc7/ifc/releases), named `ifc_<version>_<os>_<arch>.tar.gz`:
 
 ```bash
 version=0.0.3  # the release to install, without the leading v

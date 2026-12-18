@@ -33,6 +33,32 @@ archives:
       - LICENSE
       - README.md
 
+# Needs the ifc7/homebrew-tap repo and a HOMEBREW_TAP_TOKEN secret
+# (fine-grained token with contents write on ifc7/homebrew-tap).
+homebrew_casks:
+  - name: ifc
+    ids: [ifc]
+    binaries: [ifc]
+    homepage: https://ifc7.dev
+    description: Manage OpenAPI and JSON Schema interfaces with the ifc7.dev hub
+    license: Apache-2.0
+    directory: Casks
+    skip_upload: auto  # prerelease tags (e.g. v0.1.0-rc1) do not update the tap
+    repository:
+      owner: ifc7
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    generate_completions_from_executable:
+      executable: ifc
+      args: [completion]
+      shells: [bash, zsh, fish]
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/ifc"]
+          end
+
 checksum:
   name_template: checksums.txt
   algorithm: sha256
