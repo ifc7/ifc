@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ifc7/ifc/internal"
+	"github.com/ifc7/ifc/internal/httpx"
 	"github.com/ifc7/ifc/internal/ui"
 )
 
@@ -63,7 +64,7 @@ func NewCredentialsService(opts ...CredentialsServiceOptions) (*CredentialsServi
 		client.credentialStore = store
 	}
 	var clientOpts []ClientOption
-	clientOpts = append(clientOpts, WithRequestEditorFn(client.clientHeaderEditor()))
+	clientOpts = append(clientOpts, WithHTTPClient(httpx.NewClient()), WithRequestEditorFn(client.clientHeaderEditor()))
 	clientWithResponses, err := NewClientWithResponses(client.deviceFlowHost, clientOpts...)
 	if err != nil {
 		return nil, err
@@ -127,7 +128,7 @@ func (s *CredentialsService) RefreshTokens(ctx context.Context) error {
 	if s.Credentials.RefreshToken == nil {
 		return fmt.Errorf("no refresh token present")
 	}
-	refreshClient, err := NewClientWithResponses(s.cognitoHost, WithRequestEditorFn(s.clientHeaderEditor()))
+	refreshClient, err := NewClientWithResponses(s.cognitoHost, WithHTTPClient(httpx.NewClient()), WithRequestEditorFn(s.clientHeaderEditor()))
 	if err != nil {
 		return fmt.Errorf("creating refresh client: %w", err)
 	}

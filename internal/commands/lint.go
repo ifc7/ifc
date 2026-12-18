@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ifc7/ifc/internal/httpx"
 	"github.com/ifc7/ifc/internal/project"
 	"github.com/ifc7/ifc/internal/ui"
 	"github.com/ifc7/ifc/pkg/governance/check"
@@ -167,7 +167,7 @@ func checkAll(cmd *cobra.Command, args []string, opts project.CheckOptions) ([]*
 	local := check.Policy{}
 	source := project.PolicyDefault
 	if opts.Ruleset != "" {
-		if local, err = project.LocalRuleset(ctx, opts.Ruleset, http.DefaultClient); err != nil {
+		if local, err = project.LocalRuleset(ctx, opts.Ruleset, httpx.NewClient()); err != nil {
 			return nil, err
 		}
 		source = project.PolicyLocal

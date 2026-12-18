@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ifc7/ifc/internal"
+	"github.com/ifc7/ifc/internal/httpx"
 	"github.com/ifc7/ifc/internal/pkg/auth"
 )
 
@@ -35,6 +36,8 @@ func NewAPIClient(ctx context.Context, opts ...ClientOption) (*Ifc7ApiClient, er
 		return nil, err
 	}
 	client := &Ifc7ApiClient{}
+	// The bounded client goes first so a caller's WithHTTPClient still wins.
+	opts = append([]ClientOption{WithHTTPClient(httpx.NewClient())}, opts...)
 
 	envToken := os.Getenv(internal.EnvToken)
 	if envToken != "" {
