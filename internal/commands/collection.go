@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ifc7/ifc/internal/pkg/fileio"
 	"github.com/ifc7/ifc/internal/project"
 	"github.com/ifc7/ifc/internal/ui"
 	"github.com/ifc7/ifc/pkg/governance/findings"
@@ -21,11 +22,16 @@ var collectionCmd = &cobra.Command{
 }
 
 var collectionValidateCmd = &cobra.Command{
-	Use:   "validate <file>",
+	Use:   "validate <file|->",
 	Short: "Validate a collection the way the hub does when a version is created",
 	Long: `
 Validate a collection source file offline, with the same checks the hub runs when a collection
 version is created. Nothing is fetched: Arazzo source descriptions and remote $refs are not loaded.
+
+Pass - instead of a file to read the collection from standard input, for example
+  generate-collection | ifc collection validate - --json
+A file actually named "-" is "./-". Standard input is read once, so only one of
+<file> and --interface can be -.
 
 Formats (detected from the file, or set with --format):
   ARAZZO_1_0              Arazzo 1.0 workflows, linted with Vacuum's recommended Arazzo rules
@@ -42,7 +48,10 @@ Other failures exit with the codes in ifc --help.
 `,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		src, err := os.ReadFile(args[0])
+		if err := atMostOneStdin(args[0], collectionOpts.iface); err != nil {
+			return err
+		}
+		src, err := fileio.ReadInput(args[0])
 		if err != nil {
 			return err
 		}
@@ -64,7 +73,7 @@ Other failures exit with the codes in ifc --help.
 					return fmt.Errorf("interface: %w", err)
 				}
 			}
-			if iface, err = os.ReadFile(path); err != nil {
+			if iface, err = fileio.ReadInput(path); err != nil {
 				return fmt.Errorf("interface: %w", err)
 			}
 		}
@@ -106,7 +115,7 @@ var collectionOpts struct {
 func init() {
 	f := collectionValidateCmd.Flags()
 	f.StringVar(&collectionOpts.format, "format", "", "collection format (default: detected from the file)")
-	f.StringVar(&collectionOpts.iface, "interface", "", "bound interface: owned interface name or specification file, for cross-checks")
+	f.StringVar(&collectionOpts.iface, "interface", "", "bound interface: owned interface name, specification file or - for standard input, for cross-checks")
 	f.BoolVar(&collectionOpts.asJSON, "json", false, "print a JSON report to stdout")
 	f.BoolVar(&collectionOpts.strict, "strict", false, "also fail on warnings")
 	collectionCmd.AddCommand(collectionValidateCmd)
