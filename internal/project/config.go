@@ -36,9 +36,10 @@ type Used struct {
 
 // Owned holds a reference to a local interface that is managed by the project.
 type Owned struct {
-	Name string `json:"name" yaml:"name"`
-	Ref  string `json:"ref" yaml:"ref"`
-	Path string `json:"path" yaml:"path"`
+	Name  string `json:"name" yaml:"name"`
+	Ref   string `json:"ref" yaml:"ref"`
+	Path  string `json:"path" yaml:"path"`
+	Owner string `json:"owner,omitempty" yaml:"owner,omitempty"`
 }
 
 // NewConfig creates a new empty Config struct

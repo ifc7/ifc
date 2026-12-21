@@ -401,7 +401,11 @@ func (p *Project) Commit(ctx context.Context, params CommitParams) error {
 // PushParams holds parameters that can be passed to the Push method
 type PushParams struct {
 	Name string
-	// NonInteractive never prompts: owned interfaces without a ref are skipped.
+	// Owner identifies the user or organization (slug, @slug, or ID) that owns
+	// newly created interfaces without prompting. Overrides Owned.Owner in ifc.yaml.
+	Owner string
+	// NonInteractive never prompts: owned interfaces without a ref and without
+	// an owner are skipped.
 	NonInteractive bool
 }
 
@@ -439,6 +443,24 @@ func NewPushReport() *PushReport {
 	return &PushReport{Interfaces: []PushResult{}}
 }
 
+// SkippedCount returns the number of targeted interfaces that were skipped.
+func (r *PushReport) SkippedCount() int {
+	n := 0
+	for _, res := range r.Interfaces {
+		if res.Status == PushStatusSkipped {
+			n++
+		}
+	}
+	return n
+}
+
+func effectiveOwner(o Owned, params PushParams) string {
+	if params.Owner != "" {
+		return params.Owner
+	}
+	return o.Owner
+}
+
 // Push pushes local changes to the remote server. Push stops at the first interface
 // that fails; that one is reported as failed and the rest as not attempted. The
 // report is always non-nil and reflects partial progress when err is not nil.
@@ -465,25 +487,24 @@ func (p *Project) Push(ctx context.Context, params PushParams) (*PushReport, err
 		})
 	}
 	session := &pushSession{}
-	if !params.NonInteractive {
-		for _, o := range targets {
-			if o.Ref == "" {
-				if err := session.loadOwnerChoices(ctx, p); err != nil {
-					return report, err
-				}
-				break
+	for _, o := range targets {
+		if o.Ref == "" && (!params.NonInteractive || effectiveOwner(o, params) != "") {
+			if err := session.loadOwnerChoices(ctx, p); err != nil {
+				return report, err
 			}
+			break
 		}
 	}
 	for i, o := range targets {
 		result := &report.Interfaces[i]
-		if params.NonInteractive && o.Ref == "" {
+		owner := effectiveOwner(o, params)
+		if params.NonInteractive && o.Ref == "" && owner == "" {
 			result.Status = PushStatusSkipped
 			result.Reason = skipNoRefReason
-			report.Messages = append(report.Messages, skipNoRefMessage(o.Name))
+			report.Messages = append(report.Messages, skipPushNoRefMessage(o.Name))
 			continue
 		}
-		msgs, err := p.push(ctx, o, session, result)
+		msgs, err := p.push(ctx, o, owner, session, result)
 		report.Messages = append(report.Messages, msgs...)
 		if err != nil {
 			result.Status = PushStatusFailed
@@ -854,6 +875,11 @@ func skipNoRefMessage(name string) string {
 	return fmt.Sprintf("Skipping %q: no ref in ifc.yaml. Run 'ifc push' interactively once to create it.", name)
 }
 
+// skipPushNoRefMessage is the push warning for an owned interface skipped because it has no ref or owner.
+func skipPushNoRefMessage(name string) string {
+	return fmt.Sprintf("Skipping %q: no ref in ifc.yaml. Pass --owner <user|org>, set owner in ifc.yaml, or run 'ifc push' interactively once to create it.", name)
+}
+
 // skipNoRefReason is the push --json reason for an owned interface without a ref.
 const skipNoRefReason = "no ref in ifc.yaml"
 
@@ -1109,13 +1135,71 @@ func (s *pushSession) ownerOptions() []tui.InterfaceOwnerOption {
 	return options
 }
 
+func (s *pushSession) resolveOwner(want string) (client.InterfaceOwner, error) {
+	if s.user != nil {
+		if want == string(s.user.Id) {
+			return s.user.Id, nil
+		}
+	}
+	for _, org := range s.orgs {
+		if want == string(org.Id) {
+			return org.Id, nil
+		}
+	}
+	if strings.HasPrefix(want, "@") {
+		slug := strings.TrimPrefix(want, "@")
+		if s.user != nil && s.user.Slug != "" && slug == s.user.Slug {
+			return s.user.Id, nil
+		}
+		return "", fmt.Errorf("unknown owner %q; available: %s", want, s.availableOwners())
+	}
+	var matches []string
+	var matchedID client.InterfaceOwner
+	if s.user != nil && s.user.Slug != "" && want == s.user.Slug {
+		matches = append(matches, "@"+s.user.Slug)
+		matchedID = s.user.Id
+	}
+	for _, org := range s.orgs {
+		if org.Slug != "" && want == org.Slug {
+			matches = append(matches, fmt.Sprintf("%s (%s)", org.Slug, org.Id))
+			matchedID = org.Id
+		}
+	}
+	if len(matches) == 1 {
+		return matchedID, nil
+	}
+	if len(matches) > 1 {
+		return "", fmt.Errorf("ambiguous owner %q matches %s; specify an ID or prefix user slugs with @", want, strings.Join(matches, ", "))
+	}
+	return "", fmt.Errorf("unknown owner %q; available: %s", want, s.availableOwners())
+}
+
+func (s *pushSession) availableOwners() string {
+	var avail []string
+	if s.user != nil {
+		if s.user.Slug != "" {
+			avail = append(avail, fmt.Sprintf("@%s (%s)", s.user.Slug, s.user.Id))
+		} else {
+			avail = append(avail, string(s.user.Id))
+		}
+	}
+	for _, org := range s.orgs {
+		if org.Slug != "" {
+			avail = append(avail, fmt.Sprintf("%s (%s)", org.Slug, org.Id))
+		} else {
+			avail = append(avail, string(org.Id))
+		}
+	}
+	return strings.Join(avail, ", ")
+}
+
 func interfaceIdentityComplete(ifc client.Interface) bool {
 	return ifc.Owner != "" && ifc.Slug != "" && ifc.CanonicalUrl != ""
 }
 
 // push saves an interface revision or creates a new interface on the server.
 // It fills in result's status, ref and created revision IDs.
-func (p *Project) push(ctx context.Context, own Owned, session *pushSession, result *PushResult) ([]string, error) {
+func (p *Project) push(ctx context.Context, own Owned, ownerRef string, session *pushSession, result *PushResult) ([]string, error) {
 	// for each owned interface
 	// 1. check if there is an entry checked into the manifest
 	// 2. if so, is there a ref in the owned entry?
@@ -1144,9 +1228,18 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 			return nil, err
 		}
 		userID := session.user.Id
-		selectedOwner, err := promptInterfaceOwner(ctx, own.Name, session.ownerOptions())
-		if err != nil {
-			return nil, fmt.Errorf("error prompting for interface owner: %w", err)
+		var ownerID client.InterfaceOwner
+		if ownerRef != "" {
+			ownerID, err = session.resolveOwner(ownerRef)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			selectedOwner, err := promptInterfaceOwner(ctx, own.Name, session.ownerOptions())
+			if err != nil {
+				return nil, fmt.Errorf("error prompting for interface owner: %w", err)
+			}
+			ownerID = client.InterfaceOwner(selectedOwner.ID)
 		}
 
 		c, err := p.hubClient()
@@ -1157,7 +1250,7 @@ func (p *Project) push(ctx context.Context, own Owned, session *pushSession, res
 			Description: manifestEntry.Description,
 			Name:        manifestEntry.Name,
 			Type:        manifestEntry.Type,
-			Owner:       client.InterfaceOwner(selectedOwner.ID),
+			Owner:       ownerID,
 			IsPublic:    true, // TODO: be able to set this
 		})
 		if err != nil {
