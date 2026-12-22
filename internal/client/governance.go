@@ -11,6 +11,7 @@ import (
 
 	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/httpx"
+	"github.com/ifc7/ifc/internal/pkg/httperr"
 	"github.com/ifc7/ifc/pkg/governance/findings"
 	"github.com/ifc7/ifc/pkg/governance/policy"
 	"github.com/ifc7/ifc/pkg/governance/ruleset"
@@ -106,7 +107,7 @@ func FetchRulesetRef(ctx context.Context, doer HttpRequestDoer, ref ruleset.Ref)
 	case http.StatusNotFound:
 		return nil, fmt.Errorf("ruleset %s not found on %s (only public rulesets can be fetched; lint with --hub to use a private one through the interface's policy)", ref, hub.Host)
 	default:
-		return nil, fmt.Errorf("fetch ruleset %s: HTTP %d", ref, rsp.StatusCode)
+		return nil, fmt.Errorf("fetch ruleset %s: %w", ref, httperr.Status(rsp.StatusCode))
 	}
 	b, err := io.ReadAll(io.LimitReader(rsp.Body, maxRulesetBytes+1))
 	if err != nil {

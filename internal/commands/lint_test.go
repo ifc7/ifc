@@ -185,7 +185,7 @@ func TestLintGatePushBlocksOnTheHubsGates(t *testing.T) {
 		policy.Gate{Name: "release-only", On: []policy.Stage{policy.StageRelease}, FailOn: policy.FailOnError},
 	)
 	stdout, _, err := runIfc(t, "lint", "rest-api", "--gate", "push", "--json")
-	wantExit(t, err, exitGateFailed)
+	wantExit(t, err, ExitPolicy)
 	if !errors.Is(err, project.ErrGateBlocked) {
 		t.Fatalf("err = %v, want ErrGateBlocked", err)
 	}
@@ -210,7 +210,7 @@ func TestLintGatePushBlocksOnTheHubsGates(t *testing.T) {
 
 	// The human report names each gate.
 	stdout, _, err = runIfc(t, "lint", "rest-api", "--gate", "push")
-	wantExit(t, err, exitGateFailed)
+	wantExit(t, err, ExitPolicy)
 	for _, want := range []string{"gates (push):", "✗ no-errors (blocking): 2 unwaived finding(s) at error or above", "✗ no-breaking (blocking): 1 breaking change(s) against 1.0.0", "compared: release 1.0.0"} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("stdout lacks %q:\n%s", want, stdout)
@@ -225,7 +225,7 @@ func TestLintGateHonoursWaiversAndScopeNew(t *testing.T) {
 	}))
 	// One error is in release 1.0.0 already; the other is new.
 	stdout, _, err := runIfc(t, "lint", "--gate", "push", "--json", "rest-api")
-	wantExit(t, err, exitGateFailed)
+	wantExit(t, err, ExitPolicy)
 	if r := decodeLint(t, stdout).Interfaces[0]; r.Outcome.Gates[0].Reasons[0].Message != "1 new unwaived finding(s) at error or above since release 1.0.0" {
 		t.Fatalf("reasons = %+v", r.Outcome.Gates[0].Reasons)
 	}
@@ -261,7 +261,7 @@ func TestLintAdvisoryGateFailsOnlyWithStrict(t *testing.T) {
 		t.Fatalf("stdout = %s", stdout)
 	}
 	_, _, err = runIfc(t, "lint", "--gate", "push", "--strict", "rest-api")
-	wantExit(t, err, exitGateFailed)
+	wantExit(t, err, ExitPolicy)
 }
 
 func TestLintBaselineFlags(t *testing.T) {
@@ -281,7 +281,7 @@ func TestLintGateRelease(t *testing.T) {
 	govHub(t, policy.Gate{Name: "semver", On: []policy.Stage{policy.StageRelease}, Enforcement: policy.EnforcementBlocking, Breaking: policy.BreakingRequireMajor})
 	// The baseline is the highest release below the new version, as on the hub.
 	stdout, _, err := runIfc(t, "lint", "--gate", "release", "--release-version", "1.1.0", "--json", "rest-api")
-	wantExit(t, err, exitGateFailed)
+	wantExit(t, err, ExitPolicy)
 	if r := decodeLint(t, stdout).Interfaces[0]; r.Baseline == nil || r.Baseline.Version != "1.0.0" || r.Outcome.Gates[0].Reasons[0].Code != policy.ReasonMajorRequired {
 		t.Fatalf("report = %+v %+v", r.Baseline, r.Outcome)
 	}
@@ -320,20 +320,20 @@ func TestLintCommandLineGatesWithoutAHub(t *testing.T) {
 	}
 	// The default ruleset reports operations without an operationId at error.
 	_, _, err := runIfc(t, "lint", "after.yaml", "--fail-on", "error")
-	wantExit(t, err, exitGateFailed)
+	wantExit(t, err, ExitPolicy)
 	// Only one of them is new since before.yaml.
 	stdout, _, err := runIfc(t, "lint", "after.yaml", "--fail-on", "error", "--new-only", "--baseline", "before.yaml")
-	wantExit(t, err, exitGateFailed)
+	wantExit(t, err, ExitPolicy)
 	if !strings.Contains(stdout, "1 new unwaived finding(s) at error or above since before.yaml") {
 		t.Fatalf("stdout = %s", stdout)
 	}
 	stdout, _, err = runIfc(t, "lint", "after.yaml", "--min-score", "100")
-	wantExit(t, err, exitGateFailed)
+	wantExit(t, err, ExitPolicy)
 	if !strings.Contains(stdout, "✗ cli (blocking): score") {
 		t.Fatalf("stdout = %s", stdout)
 	}
 	stdout, _, err = runIfc(t, "lint", "after.yaml", "--breaking", "block", "--baseline", "before.yaml", "--json")
-	wantExit(t, err, exitGateFailed)
+	wantExit(t, err, ExitPolicy)
 	r := decodeLint(t, stdout).Interfaces[0]
 	if r.Baseline == nil || r.Baseline.Source != "file" || r.Compare == nil || r.Compare.Against != "before.yaml" {
 		t.Fatalf("report = %+v", r)
@@ -350,7 +350,7 @@ func TestLintLocalRulesetFetchesPublicReferences(t *testing.T) {
 		"missing.yaml": "extends:\n  - https://ifc7.dev/r/acme/missing/v1\n",
 	})
 	stdout, _, err := runIfc(t, "lint", "after.yaml", "--ruleset", "ruleset.yaml", "--fail-on", "error", "--json")
-	wantExit(t, err, exitGateFailed)
+	wantExit(t, err, ExitPolicy)
 	r := decodeLint(t, stdout).Interfaces[0]
 	if r.Policy.Source != project.PolicyLocal || r.Outcome.Gates[0].Reasons[0].Count != 2 {
 		t.Fatalf("report = %+v %+v", r.Policy, r.Outcome)
@@ -373,9 +373,7 @@ func TestLintHubErrors(t *testing.T) {
 
 	hub.policyStatus[restID] = 403
 	_, _, err = runIfc(t, "lint", "--hub", "rest-api")
-	if err == nil || exitCode(err) != 1 {
-		t.Fatalf("err = %v, want exit 1", err)
-	}
+	wantExit(t, err, ExitAuth)
 	stdout, _, _ = runIfc(t, "lint", "--hub", "rest-api")
 	if !strings.Contains(stdout, "HTTP 403") {
 		t.Fatalf("stdout = %s, want the 403 explained", stdout)
@@ -394,7 +392,7 @@ func TestLintFlagValidation(t *testing.T) {
 		{"--breaking", "sometimes"},
 		{"--baseline-version", "1.0.0"},
 	} {
-		if _, _, err := runIfc(t, append([]string{"lint", "rest-api"}, args...)...); err == nil || exitCode(err) != 1 {
+		if _, _, err := runIfc(t, append([]string{"lint", "rest-api"}, args...)...); err == nil || exitCode(err) != ExitUsage {
 			t.Errorf("lint %v: err = %v, want a usage error", args, err)
 		}
 	}

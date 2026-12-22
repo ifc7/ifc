@@ -13,7 +13,6 @@ import (
 
 	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/httpx"
-	"github.com/ifc7/ifc/internal/ui"
 )
 
 const verboseFlag = "verbose"
@@ -30,10 +29,12 @@ Track remote interfaces with use + fetch. Inspect local changes with status/diff
 
 https://ifc7.dev
 
+%s
+
 Build Version: %s
 Git Commit: %s
 Build Time: %s`,
-		internal.BuildVersion, internal.GitCommit, internal.BuildTime),
+		exitStatusHelp(), internal.BuildVersion, internal.GitCommit, internal.BuildTime),
 	Version:           internal.BuildVersion,
 	SilenceUsage:      true,
 	SilenceErrors:     true,
@@ -55,6 +56,7 @@ func isVerbose(cmd *cobra.Command) bool {
 
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
+// It exits the process with the status exitCode gives the command's error.
 func Execute() {
 	// Ctrl-C or SIGTERM cancels the command's context, so hub calls stop and the
 	// command returns; ifc then exits with ExitInterrupted.
@@ -62,12 +64,9 @@ func Execute() {
 	// After the first signal, restore the default handling: a second Ctrl-C kills ifc
 	// at once if a command does not stop.
 	context.AfterFunc(ctx, stop)
-	err := interruptedError(ctx, rootCmd.ExecuteContext(ctx))
+	code := execute(ctx, rootCmd, os.Stderr)
 	stop()
-	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, ui.Apply(ui.Error, fmt.Sprintf("Error: %v", err)))
-		os.Exit(exitCode(err))
-	}
+	os.Exit(code)
 }
 
 // beforeEachCommand sets up logging (--verbose) and reads the network settings shared by every command.
@@ -90,24 +89,6 @@ func interruptedError(ctx context.Context, err error) error {
 		return err
 	}
 	return &ExitError{Code: ExitInterrupted, Err: errors.New("interrupted")}
-}
-
-// ExitError is an error with its own exit status.
-type ExitError struct {
-	Code int
-	Err  error
-}
-
-func (e *ExitError) Error() string { return e.Err.Error() }
-func (e *ExitError) Unwrap() error { return e.Err }
-
-// exitCode is the exit status for err: an ExitError's code, otherwise 1.
-func exitCode(err error) int {
-	var ee *ExitError
-	if errors.As(err, &ee) && ee.Code != 0 {
-		return ee.Code
-	}
-	return 1
 }
 
 func init() {
