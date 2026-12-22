@@ -103,7 +103,7 @@ func sdkLanguage(s string) (contract.SdkLanguage, error) {
 	case "", "go", "golang":
 		return contract.SdkLanguageGo, nil
 	default:
-		return "", fmt.Errorf("--lang %q is not supported; supported: go", s)
+		return "", &UsageError{Err: fmt.Errorf("--lang %q is not supported; supported: go", s)}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ifc7/ifc/internal/pkg/crash"
 	"github.com/ifc7/ifc/pkg/plugins/contract"
 	jsonschemacompare "github.com/ifc7/ifc/pkg/plugins/jsonschema/compare"
 	jsonschemalint "github.com/ifc7/ifc/pkg/plugins/jsonschema/lint"
@@ -146,6 +147,12 @@ func (r *Registry) LintContext(ctx context.Context, input contract.LintInput) (c
 	}
 	done := make(chan result, 1)
 	go func() {
+		// A plugin panic must not crash the CLI: report it as this call's error.
+		defer func() {
+			if v := recover(); v != nil {
+				done <- result{id: id, err: crash.New(v)}
+			}
+		}()
 		out, id, err := r.Lint(input)
 		done <- result{out, id, err}
 	}()
@@ -173,6 +180,12 @@ func (r *Registry) CompareContext(ctx context.Context, input contract.CompareInp
 	}
 	done := make(chan result, 1)
 	go func() {
+		// A plugin panic must not crash the CLI: report it as this call's error.
+		defer func() {
+			if v := recover(); v != nil {
+				done <- result{id: id, err: crash.New(v)}
+			}
+		}()
 		out, id, err := r.Compare(input)
 		done <- result{out, id, err}
 	}()
@@ -207,6 +220,12 @@ func (r *Registry) GenerateContext(ctx context.Context, input contract.Generatio
 	}
 	done := make(chan result, 1)
 	go func() {
+		// A plugin panic must not crash the CLI: report it as this call's error.
+		defer func() {
+			if v := recover(); v != nil {
+				done <- result{id: id, err: crash.New(v)}
+			}
+		}()
 		out, id, err := r.Generate(input)
 		done <- result{out, id, err}
 	}()

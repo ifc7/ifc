@@ -15,10 +15,6 @@ import (
 	"github.com/ifc7/ifc/pkg/plugins/collection"
 )
 
-// exitCollectionInvalid is the exit status when a collection has errors (or,
-// with --strict, warnings).
-const exitCollectionInvalid = 2
-
 var collectionCmd = &cobra.Command{
 	Use:   "collection",
 	Short: "Work with collections: Arazzo, Postman, JSON Schema Test Suite and OpenCollection",
@@ -41,8 +37,8 @@ Formats (detected from the file, or set with --format):
 Arazzo steps and Postman and OpenCollection requests are checked against the OpenAPI operations,
 and a test suite's schemas can $ref the interface schema by its $id. These checks are warnings.
 
-Exit status: 0 when there are no errors (with --strict, no findings at all), 2 when there are,
-1 for any other error.
+Exit status: 0 when there are no errors (with --strict, no findings at all), 3 when there are.
+Other failures exit with the codes in ifc --help.
 `,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -58,7 +54,7 @@ Exit status: 0 when there are no errors (with --strict, no findings at all), 2 w
 			}
 			format = f
 		} else if !slices.Contains(collection.Formats(), format) {
-			return fmt.Errorf("unknown --format %q: use one of %v", collectionOpts.format, collection.Formats())
+			return &UsageError{Err: fmt.Errorf("unknown --format %q: use one of %v", collectionOpts.format, collection.Formats())}
 		}
 		var iface []byte
 		if collectionOpts.iface != "" {
@@ -94,7 +90,7 @@ Exit status: 0 when there are no errors (with --strict, no findings at all), 2 w
 			}
 		}
 		if failed {
-			return &ExitError{Code: exitCollectionInvalid, Err: fmt.Errorf("%s is not a valid %s collection", args[0], format)}
+			return &ExitError{Code: ExitPolicy, Err: fmt.Errorf("%s is not a valid %s collection", args[0], format)}
 		}
 		return nil
 	},

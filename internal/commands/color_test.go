@@ -33,7 +33,7 @@ func terminalFor(t *testing.T, names ...string) {
 	t.Cleanup(func() { ui.IsTerminal = orig })
 }
 
-// runIfcMain is runIfc plus the error line Execute prints.
+// runIfcMain is runIfc plus the error report Execute prints.
 func runIfcMain(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	resetCommands(t, rootCmd)
@@ -43,7 +43,7 @@ func runIfcMain(t *testing.T, args ...string) (stdout, stderr string, err error)
 	rootCmd.SetArgs(args)
 	err = rootCmd.ExecuteContext(t.Context())
 	if err != nil {
-		printError(os.Stderr, err)
+		reportError(os.Stderr, nil, err, exitCode(err))
 	}
 	os.Stdout, os.Stderr = origOut, origErr
 	return readCapture(t, outFile), readCapture(t, errFile), err
