@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/mattn/go-isatty"
 )
 
 // Successln prints a success message with a green checkmark.
@@ -19,12 +18,12 @@ func Successln(format string, args ...any) {
 
 // Fsuccessln is Successln writing to w.
 func Fsuccessln(w io.Writer, format string, args ...any) {
-	fprintln(w, Success, "✓", format, args...)
+	fprintln(w, Success, OKMark(w), format, args...)
 }
 
 // Errorln prints an error message with a red cross (to stdout).
 func Errorln(format string, args ...any) {
-	fprintln(os.Stdout, Error, "✗", format, args...)
+	fprintln(os.Stdout, Error, FailMark(os.Stdout), format, args...)
 }
 
 // Warnln prints a warning message.
@@ -34,7 +33,7 @@ func Warnln(format string, args ...any) {
 
 // Fwarnln is Warnln writing to w.
 func Fwarnln(w io.Writer, format string, args ...any) {
-	fprintln(w, Warning, "!", format, args...)
+	fprintln(w, Warning, glyph(w, "!", "[warn]"), format, args...)
 }
 
 // Infoln prints a muted informational message.
@@ -44,12 +43,12 @@ func Infoln(format string, args ...any) {
 
 // Finfoln is Infoln writing to w.
 func Finfoln(w io.Writer, format string, args ...any) {
-	fprintln(w, Muted, "·", format, args...)
+	fprintln(w, Muted, glyph(w, "·", "[info]"), format, args...)
 }
 
 func fprintln(w io.Writer, style lipgloss.Style, icon, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
-	_, _ = fmt.Fprintln(w, render(style, icon)+" "+msg)
+	_, _ = fmt.Fprintln(w, renderTo(w, style, icon)+" "+msg)
 }
 
 // PrintMessages styles a batch of command result lines by content heuristics.
@@ -72,10 +71,9 @@ func FprintMessages(w io.Writer, messages []string) {
 }
 
 // StartSpinner shows an animated waiting indicator on stderr until stop is called.
-// When stderr is not a TTY (or NO_COLOR is set), it prints a static message once.
+// Unless stderr is a terminal that shows unicode and color, it prints the message once.
 func StartSpinner(message string) (stop func()) {
-	if os.Getenv("NO_COLOR") != "" ||
-		!isatty.IsTerminal(os.Stderr.Fd()) && !isatty.IsCygwinTerminal(os.Stderr.Fd()) {
+	if !Unicode(os.Stderr) || !ColorFor(os.Stderr) {
 		fmt.Fprintln(os.Stderr, message)
 		return func() {}
 	}
@@ -84,8 +82,8 @@ func StartSpinner(message string) (stop func()) {
 	var once sync.Once
 	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	writeFrame := func(i int) {
-		frame := render(Primary, frames[i%len(frames)])
-		fmt.Fprintf(os.Stderr, "\r%s %s", frame, render(Muted, message))
+		frame := renderTo(os.Stderr, Primary, frames[i%len(frames)])
+		fmt.Fprintf(os.Stderr, "\r%s %s", frame, renderTo(os.Stderr, Muted, message))
 	}
 	writeFrame(0)
 
