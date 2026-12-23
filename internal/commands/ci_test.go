@@ -391,7 +391,7 @@ func TestCIFlow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("commit: %v\n%s", err, stderr)
 		}
-		if !strings.Contains(stderr, `Skipping "new-api": no ref in ifc.yaml. Run 'ifc push' interactively once to create it.`) {
+		if !strings.Contains(stderr, `Skipping "new-api": not committed yet. Run 'ifc commit' interactively once to add it.`) {
 			t.Fatalf("commit did not warn about new-api on stderr:\n%s", stderr)
 		}
 		stdout, stderr, err := runIfc(t, "push", "--non-interactive", "--json")

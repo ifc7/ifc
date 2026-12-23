@@ -79,7 +79,7 @@ ifc login                             # browser device login to ifc7.dev
 ifc push                              # create the interface on the hub and upload revisions
 ```
 
-The first `ifc push` of an interface asks which owner (you or one of your organizations) it belongs to, then records its hub `ref` in `ifc.yaml`.
+`ifc commit` works offline; you need `ifc login` only from `ifc push` on. The first `ifc push` of an interface asks which owner (you or one of your organizations) it belongs to, then records its hub `ref` in `ifc.yaml`.
 
 ### Use someone else's interface
 

@@ -83,21 +83,6 @@ func (p *Project) hubClient() (client.ClientWithResponsesIfc, error) {
 	return p.client, nil
 }
 
-func (p *Project) currentUserID(ctx context.Context) (client.UserId, error) {
-	c, err := p.hubClient()
-	if err != nil {
-		return "", err
-	}
-	userID, err := c.CurrentUserID(ctx)
-	if err != nil {
-		if errors.Is(err, client.ErrTokenRejected) {
-			return "", err
-		}
-		return "", fmt.Errorf("not authenticated (%w); run ifc login or set %s", err, internal.EnvToken)
-	}
-	return userID, nil
-}
-
 // WithClient sets the hub client instead of creating one from the environment.
 func WithClient(c client.ClientWithResponsesIfc) Option {
 	return func(p *Project) {
@@ -386,16 +371,37 @@ func (p *Project) Commit(ctx context.Context, params CommitParams) error {
 		return ErrInvalidRef
 	}
 	for _, o := range p.config.Own {
-		if params.NonInteractive && o.Ref == "" {
-			params.warn(skipNoRefMessage(o.Name))
+		// A new interface needs the description prompt once; after that it commits without one.
+		if params.NonInteractive && o.Ref == "" && !p.committedLocally(o) {
+			params.warn(skipCommitNoRefMessage(o.Name))
 			continue
 		}
 		err := p.commit(ctx, o, params)
 		if err != nil {
-			return fmt.Errorf("error committing ref %s: %w", o.Ref, err)
+			return fmt.Errorf("%s: %w", commitErrorPrefix(o), err)
 		}
 	}
 	return nil
+}
+
+// commitErrorPrefix names the owned interface o in a commit error: by its name, and
+// its ref when it has one (a new interface has none yet).
+func commitErrorPrefix(o Owned) string {
+	if o.Ref == "" {
+		return fmt.Sprintf("error committing %q", o.Name)
+	}
+	return fmt.Sprintf("error committing %q (%s)", o.Name, o.Ref)
+}
+
+// committedLocally reports whether the owned interface o, which has no ref, is already in the local manifest.
+func (p *Project) committedLocally(o Owned) bool {
+	_, _, ok := p.manifest.findInterface(o.Name)
+	return ok
+}
+
+// skipCommitNoRefMessage is the commit warning for a new owned interface skipped in non-interactive mode.
+func skipCommitNoRefMessage(name string) string {
+	return fmt.Sprintf("Skipping %q: not committed yet. Run 'ifc commit' interactively once to add it.", name)
 }
 
 // PushParams holds parameters that can be passed to the Push method
@@ -895,7 +901,7 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 	_, manifestIfc, ok := p.manifest.findInterface(key)
 	if !ok && params.NonInteractive {
 		if own.Ref == "" {
-			return fmt.Errorf("interface %q has no ref in ifc.yaml; run 'ifc push' interactively once to create it", own.Name)
+			return fmt.Errorf("interface %q is not committed yet; run 'ifc commit' interactively once to add it", own.Name)
 		}
 		return fmt.Errorf("interface %q (%s) is not in the local manifest; run 'ifc fetch --owned' first", own.Name, own.Ref)
 	}
@@ -904,10 +910,6 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 		if err != nil {
 			return fmt.Errorf("error detecting interface type for %s: %w", own.Path, err)
 		}
-		userID, err := p.currentUserID(ctx)
-		if err != nil {
-			return err
-		}
 		newIfc, err := promptNewInterfaceCommit(ctx, own.Name, specType)
 		if err != nil {
 			return fmt.Errorf("error prompting for new interface: %w", err)
@@ -915,10 +917,10 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 		if params.Notes != nil {
 			newIfc.RevisionNotes = *params.Notes
 		}
+		// CreatedBy stays empty: commit works offline, and push sends the author to the hub.
 		revision := client.InterfaceRevision{
 			Checksum:      sha,
 			CreatedAt:     time.Now(),
-			CreatedBy:     userID,
 			Specification: encoded,
 			Notes:         &newIfc.RevisionNotes,
 		}
@@ -953,18 +955,14 @@ func (p *Project) commit(ctx context.Context, own Owned, params CommitParams) er
 			p.manifest.ensureInterfaceKey(manifestIfc)
 		}
 		if manifestIfc.LatestRevision == nil || !prepared.matches(manifestIfc.LatestRevision.Checksum, manifestIfc.LinksPending) {
-			userID, err := p.currentUserID(ctx)
-			if err != nil {
-				return err
-			}
 			notes, err := revisionNotes(ctx, own.Name, params)
 			if err != nil {
 				return err
 			}
+			// CreatedBy stays empty, as for a new interface: push sends the author.
 			revision := client.InterfaceRevision{
 				Checksum:      sha,
 				CreatedAt:     time.Now(),
-				CreatedBy:     userID,
 				Specification: encoded,
 				Id:            sha,
 				Notes:         &notes,
