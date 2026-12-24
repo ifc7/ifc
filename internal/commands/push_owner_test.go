@@ -35,6 +35,9 @@ func TestPushSkippedExitsPartial(t *testing.T) {
 	if out := readCapture(t, nonJSONOut); !strings.Contains(out, `Skipping "new-api"`) || !strings.Contains(out, "--owner") {
 		t.Fatalf("stdout missing skip message:\n%s", out)
 	}
+	if out := readCapture(t, nonJSONOut); strings.Contains(out, "set owner in ifc.yaml") {
+		t.Errorf("skip message suggests an owner field in ifc.yaml: %s", out)
+	}
 	if stderr := readCapture(t, nonJSONErr); !strings.Contains(stderr, "1 interface skipped") {
 		t.Fatalf("stderr missing summary:\n%s", stderr)
 	}

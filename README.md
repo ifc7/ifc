@@ -133,7 +133,7 @@ Run `ifc <command> --help` for the full description of any command.
 | `ifc add <path> <name>` | Track a local OpenAPI or JSON Schema file as an owned interface. If the file does not exist, offers to create it. |
 | `ifc scan [path]` | Find OpenAPI and JSON Schema files (YAML or JSON) not yet in `ifc.yaml` and pick which to add. Skips `.git`, `node_modules`, `vendor` and similar directories. |
 | `ifc commit` | Snapshot every owned file into the manifest as its latest revision. May prompt for a description (new interfaces) or notes; `--notes` sets the notes for every revision. |
-| `ifc push [ref]` | Push committed owned interfaces (or just one) to the hub, creating any that have no `ref` yet. `--owner` sets the owner for non-interactive creation (overriding `owner:` in `ifc.yaml`). `--json` prints a report; `--allow-skipped` exits 0 when interfaces are skipped. |
+| `ifc push [ref]` | Push committed owned interfaces (or just one) to the hub, creating any that have no `ref` yet. `--owner` sets the owner for non-interactive creation. `--json` prints a report; `--allow-skipped` exits 0 when interfaces are skipped. |
 | `ifc status` | Show each owned interface as `clean`, `modified`, `new`, `missing` or `error` against the manifest. Local only. |
 | `ifc diff <name\|slug>` | Print a unified diff of an owned file against its latest manifest revision. Local only. |
 | `ifc checkout [name\|slug]...` | Write owned files from the latest manifest revision (after `ifc fetch`). Creates missing files and skips locally modified ones unless `--force`. |
@@ -243,7 +243,7 @@ ifc commit --non-interactive --notes "Describe the change"
 ifc push --non-interactive --json > result.json
 ```
 
-- `--non-interactive` is implied when `CI=true` (or `1`) or stdin is not a terminal. Owned interfaces without a `ref` and without an `owner` are skipped with a warning and cause exit code 7; pass `--owner <user|org>`, set `owner:` in `ifc.yaml`, pass `--allow-skipped`, or run `ifc push` interactively once.
+- `--non-interactive` is implied when `CI=true` (or `1`) or stdin is not a terminal. Without `--owner`, `ifc push` skips owned interfaces that have no `ref`, prints a warning and exits 7. Pass `--owner <user|org>` to create them, `--allow-skipped` to exit 0 anyway, or run `ifc push` interactively once.
 - `.ifc/` can stay gitignored: a missing manifest is treated as empty.
 - `ifc push --json` prints one report to stdout, even on failure, listing each owned interface with `status` `pushed`, `up_to_date`, `skipped`, `failed` or `not_attempted`. Messages go to stderr. It exits 0 only if every interface was pushed or up to date; it exits 7 if any interface was skipped unless `--allow-skipped` is set.
 - For GitHub Actions, `ifc7/ifc-action` installs `ifc` from the release archives.

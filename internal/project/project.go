@@ -408,7 +408,7 @@ func skipCommitNoRefMessage(name string) string {
 type PushParams struct {
 	Name string
 	// Owner identifies the user or organization (slug, @slug, or ID) that owns
-	// newly created interfaces without prompting. Overrides Owned.Owner in ifc.yaml.
+	// newly created interfaces, so push does not prompt for it.
 	Owner string
 	// NonInteractive never prompts: owned interfaces without a ref and without
 	// an owner are skipped.
@@ -460,13 +460,6 @@ func (r *PushReport) SkippedCount() int {
 	return n
 }
 
-func effectiveOwner(o Owned, params PushParams) string {
-	if params.Owner != "" {
-		return params.Owner
-	}
-	return o.Owner
-}
-
 // Push pushes local changes to the remote server. Push stops at the first interface
 // that fails; that one is reported as failed and the rest as not attempted. The
 // report is always non-nil and reflects partial progress when err is not nil.
@@ -494,7 +487,7 @@ func (p *Project) Push(ctx context.Context, params PushParams) (*PushReport, err
 	}
 	session := &pushSession{}
 	for _, o := range targets {
-		if o.Ref == "" && (!params.NonInteractive || effectiveOwner(o, params) != "") {
+		if o.Ref == "" && (!params.NonInteractive || params.Owner != "") {
 			if err := session.loadOwnerChoices(ctx, p); err != nil {
 				return report, err
 			}
@@ -503,14 +496,13 @@ func (p *Project) Push(ctx context.Context, params PushParams) (*PushReport, err
 	}
 	for i, o := range targets {
 		result := &report.Interfaces[i]
-		owner := effectiveOwner(o, params)
-		if params.NonInteractive && o.Ref == "" && owner == "" {
+		if params.NonInteractive && o.Ref == "" && params.Owner == "" {
 			result.Status = PushStatusSkipped
 			result.Reason = skipNoRefReason
-			report.Messages = append(report.Messages, skipPushNoRefMessage(o.Name))
+			report.Messages = append(report.Messages, skipNoRefMessage(o.Name))
 			continue
 		}
-		msgs, err := p.push(ctx, o, owner, session, result)
+		msgs, err := p.push(ctx, o, params.Owner, session, result)
 		report.Messages = append(report.Messages, msgs...)
 		if err != nil {
 			result.Status = PushStatusFailed
@@ -878,12 +870,7 @@ func withPermit[T any](ctx context.Context, sem *semaphore.Weighted, fn func() (
 
 // skipNoRefMessage is the warning for an owned interface skipped in non-interactive mode.
 func skipNoRefMessage(name string) string {
-	return fmt.Sprintf("Skipping %q: no ref in ifc.yaml. Run 'ifc push' interactively once to create it.", name)
-}
-
-// skipPushNoRefMessage is the push warning for an owned interface skipped because it has no ref or owner.
-func skipPushNoRefMessage(name string) string {
-	return fmt.Sprintf("Skipping %q: no ref in ifc.yaml. Pass --owner <user|org>, set owner in ifc.yaml, or run 'ifc push' interactively once to create it.", name)
+	return fmt.Sprintf("Skipping %q: no ref in ifc.yaml. Pass 'ifc push --owner <user|org>', or run 'ifc push' interactively once to create it.", name)
 }
 
 // skipNoRefReason is the push --json reason for an owned interface without a ref.

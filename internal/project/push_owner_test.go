@@ -22,10 +22,10 @@ func TestPushSession_ResolveOwner(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		want    string
-		expID   client.InterfaceOwner
-		expErr  string
+		name   string
+		want   string
+		expID  client.InterfaceOwner
+		expErr string
 	}{
 		{name: "user ID", want: "user_1", expID: "user_1"},
 		{name: "org ID", want: "org_1", expID: "org_1"},
@@ -61,27 +61,21 @@ func TestProject_PushCreatesInterfaceWithOwner(t *testing.T) {
 	createdRevID := "revision_01new00000000000000000000"
 
 	for name, tc := range map[string]struct {
-		cfgOwner   string
-		flagOwner  string
+		owner      string
 		expOwnerID client.InterfaceOwner
 	}{
-		"from flag": {
-			flagOwner:  "acme",
+		"organization": {
+			owner:      "acme",
 			expOwnerID: "org_acme",
 		},
-		"from config": {
-			cfgOwner:   "acme",
-			expOwnerID: "org_acme",
-		},
-		"flag overrides config": {
-			cfgOwner:   "acme",
-			flagOwner:  "@alice",
+		"user": {
+			owner:      "@alice",
 			expOwnerID: testUserID,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			failOnPrompt(t)
-			own := Owned{Name: "new-api", Path: "api/new.yaml", Owner: tc.cfgOwner}
+			own := Owned{Name: "new-api", Path: "api/new.yaml"}
 			manifest := Manifest{
 				Interfaces: map[string]*ManifestInterface{
 					"new-api": {
@@ -141,7 +135,7 @@ func TestProject_PushCreatesInterfaceWithOwner(t *testing.T) {
 				t.Fatal(err)
 			}
 			report, err := proj.Push(t.Context(), PushParams{
-				Owner:          tc.flagOwner,
+				Owner:          tc.owner,
 				NonInteractive: true,
 			})
 			if err != nil {

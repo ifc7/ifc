@@ -21,9 +21,9 @@ Arguments:
   ref  Optional hub ref of one owned interface (as in ifc.yaml); omit to push all
 
 Requires login (or IFC_TOKEN) and a prior ifc commit. When an owned interface
-has no ref yet, creates it on the hub using --owner (or owner: in ifc.yaml), or
-prompts for the owner (user or organization). The --owner flag overrides owner:
-in ifc.yaml. With --non-interactive and no owner, such interfaces are skipped.
+has no ref yet, creates it on the hub for the user or organization given with
+--owner, or prompts for the owner. With --non-interactive and no --owner, such
+interfaces are skipped.
 
 With --json, prints one JSON document to stdout when finished, even on failure:
   {"interfaces": [{"name", "ref", "path", "status", "revisionIds", "reason", "error"}]}
@@ -117,7 +117,7 @@ func writePushReport(w io.Writer, report *project.PushReport) error {
 
 func init() {
 	pushCmd.Flags().Bool("json", false, "print a JSON report of every owned interface to stdout")
-	pushCmd.Flags().String("owner", "", "owner (user or org slug, @slug, or ID) for creating new interfaces without prompting; overrides owner in ifc.yaml")
+	pushCmd.Flags().String("owner", "", "owner (user or org slug, @slug, or ID) for creating new interfaces without prompting")
 	pushCmd.Flags().Bool("allow-skipped", false, "exit 0 when one or more interfaces are skipped")
 	rootCmd.AddCommand(pushCmd)
 }
