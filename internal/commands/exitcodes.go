@@ -259,7 +259,7 @@ func prepareCommand(c *cobra.Command) {
 // reportError prints err and, when there is one, a hint at what to do next.
 // cmd is the command that ran; it is nil if ifc failed before choosing one.
 func reportError(w io.Writer, cmd *cobra.Command, err error, code int) {
-	_, _ = fmt.Fprintln(w, ui.Apply(ui.Error, fmt.Sprintf("Error: %v", err)))
+	_, _ = fmt.Fprintln(w, ui.ApplyTo(w, ui.Error, fmt.Sprintf("Error: %v", err)))
 	if h := errorHint(cmd, err, code); h != "" {
 		_, _ = fmt.Fprintln(w, h)
 	}

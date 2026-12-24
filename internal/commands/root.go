@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ifc7/ifc/internal"
+	"github.com/ifc7/ifc/internal/ui"
 )
 
 const verboseFlag = "verbose"
@@ -62,6 +63,8 @@ func init() {
 	rootCmd.CompletionOptions.HiddenDefaultCmd = true
 	rootCmd.PersistentFlags().Bool(nonInteractiveFlag, false,
 		"never prompt; fail where input is needed (implied when CI=true or stdin is not a terminal)")
+	rootCmd.PersistentFlags().BoolVar(&ui.NoColor, "no-color", false,
+		"disable colored output (also NO_COLOR=1 or TERM=dumb)")
 	rootCmd.PersistentFlags().Bool(verboseFlag, false, "enable verbose debug logging to stderr")
 	//cobra.OnInitialize(initConfig)
 	//rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is ./ifc/config.yaml)")

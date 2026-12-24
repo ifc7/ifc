@@ -3,12 +3,15 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-isatty"
+	"github.com/muesli/termenv"
 )
 
 // Brand colors from ifc-web / docs/logo.svg.
@@ -49,22 +52,103 @@ var (
 	Label    = lipgloss.NewStyle().Foreground(colorMuted)
 )
 
-// ColorEnabled reports whether ANSI styling should be applied.
-func ColorEnabled() bool {
-	if os.Getenv("NO_COLOR") != "" {
-		return false
-	}
-	if os.Getenv("CLICOLOR_FORCE") == "1" {
-		return true
-	}
-	return isatty.IsTerminal(os.Stdout.Fd()) || isatty.IsCygwinTerminal(os.Stdout.Fd())
+// NoColor turns color off for every stream; the global --no-color flag sets it.
+var NoColor bool
+
+// IsTerminal reports whether w is a terminal. Tests replace it.
+var IsTerminal = func(w io.Writer) bool {
+	f, ok := w.(interface{ Fd() uintptr })
+	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
 }
 
-func render(style lipgloss.Style, s string) string {
-	if !ColorEnabled() {
+// ColorFor reports whether output written to w gets ANSI styling. The first
+// rule that applies wins: --no-color, NO_COLOR, FORCE_COLOR or CLICOLOR_FORCE,
+// TERM=dumb, and finally whether w is a terminal.
+func ColorFor(w io.Writer) bool {
+	switch {
+	case NoColor, os.Getenv("NO_COLOR") != "":
+		return false
+	case colorForced():
+		return true
+	case dumbTerminal():
+		return false
+	}
+	return IsTerminal(w)
+}
+
+// ColorEnabled reports whether output on stdout gets ANSI styling.
+func ColorEnabled() bool {
+	return ColorFor(os.Stdout)
+}
+
+// Unicode reports whether w can show glyphs such as ✓ and ─: it must be a
+// terminal, and not TERM=dumb. Color settings do not change this.
+func Unicode(w io.Writer) bool {
+	return !dumbTerminal() && IsTerminal(w)
+}
+
+func colorForced() bool {
+	if v := os.Getenv("FORCE_COLOR"); v != "" && v != "0" && !strings.EqualFold(v, "false") {
+		return true
+	}
+	v := os.Getenv("CLICOLOR_FORCE")
+	return v != "" && v != "0"
+}
+
+func dumbTerminal() bool {
+	return os.Getenv("TERM") == "dumb"
+}
+
+var (
+	colorRendererOnce sync.Once
+	colorRenderer     *lipgloss.Renderer
+)
+
+// styled renders with an explicit color profile. Once ColorFor has said yes,
+// lipgloss must not decide again from stdout, or FORCE_COLOR through a pipe
+// and a terminal stderr behind a redirected stdout would print plain text.
+func styled(style lipgloss.Style, s string) string {
+	colorRendererOnce.Do(func() {
+		colorRenderer = lipgloss.NewRenderer(os.Stdout)
+		profile := termenv.NewOutput(os.Stdout, termenv.WithTTY(true)).ColorProfile()
+		if profile == termenv.Ascii {
+			profile = termenv.ANSI
+		}
+		colorRenderer.SetColorProfile(profile)
+	})
+	return style.Renderer(colorRenderer).Render(s)
+}
+
+// renderTo styles s when output written to w gets color.
+func renderTo(w io.Writer, style lipgloss.Style, s string) string {
+	if !ColorFor(w) {
 		return s
 	}
-	return style.Render(s)
+	return styled(style, s)
+}
+
+// render styles s for stdout.
+func render(style lipgloss.Style, s string) string {
+	return renderTo(os.Stdout, style, s)
+}
+
+// glyph is unicode on a terminal that can show it, ascii otherwise.
+func glyph(w io.Writer, unicode, ascii string) string {
+	if Unicode(w) {
+		return unicode
+	}
+	return ascii
+}
+
+// OKMark is the passed-check marker for w: ✓ or [ok].
+func OKMark(w io.Writer) string { return glyph(w, "✓", "[ok]") }
+
+// FailMark is the failed-check marker for w: ✗ or [fail].
+func FailMark(w io.Writer) string { return glyph(w, "✗", "[fail]") }
+
+// ApplyTo renders s with style when output written to w gets color.
+func ApplyTo(w io.Writer, style lipgloss.Style, s string) string {
+	return renderTo(w, style, s)
 }
 
 // Apply renders s with style when color output is enabled.
@@ -79,13 +163,13 @@ func Wordmark() string {
 
 // ScreenTitle renders "ifc · <title>" with a divider, for TUI screens.
 func ScreenTitle(title string) string {
-	head := Wordmark() + render(Muted, "  ·  ") + render(Emphasis, title)
+	head := Wordmark() + render(Muted, glyph(os.Stdout, "  ·  ", "  -  ")) + render(Emphasis, title)
 	return head + "\n" + Divider() + "\n"
 }
 
 // Divider is a faint horizontal rule.
 func Divider() string {
-	return render(Muted, "────────────────────────")
+	return render(Muted, glyph(os.Stdout, "────────────────────────", "------------------------"))
 }
 
 // Section renders a section heading inside a TUI step.
