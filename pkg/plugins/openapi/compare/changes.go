@@ -56,6 +56,8 @@ func collectChanges(root *wcmodel.DocumentChanges, before, after map[string]any)
 type walker struct {
 	before, after map[string]any
 	out           []contract.Change
+	// beforeDirs and afterDirs cache directions() of each document.
+	beforeDirs, afterDirs map[string]direction
 }
 
 // walk visits v, a what-changed node at pointer ptr. object names the
@@ -151,19 +153,96 @@ func (w *walker) add(c *wcmodel.Change, ptr, object string) {
 			pointer += "/" + findings.EscapePointerToken(name)
 		}
 	}
-	ch := changes.New(changes.Kind(object, property, action), pointer, c.Breaking, message(c, action))
-	if ch.Breaking {
-		doc := w.after
-		if action == changes.ActionRemoved {
-			doc = w.before
+	doc := w.after
+	if action == changes.ActionRemoved {
+		doc = w.before
+	}
+	kind := changes.Kind(object, property, action)
+	if c.Property == "parameters" && action != changes.ActionModified && c.Original == "" && c.New == "" {
+		// libopenapi reports a whole parameter list as one change with no
+		// value: report each parameter, as it does for a partial list.
+		if params := parameterList(doc, pointer); len(params) > 0 {
+			for _, p := range params {
+				breaking := c.Breaking
+				if action == changes.ActionAdded {
+					breaking = p.required
+				}
+				named := *c
+				named.Original, named.New = p.name, p.name
+				w.append(changes.New(kind, pointer, breaking, message(&named, action)), doc)
+			}
+			return
 		}
-		if level := unstableLevel(doc, pointer); level != "" {
+	}
+	ch := changes.New(kind, pointer, c.Breaking, message(c, action))
+	if ch.Breaking && object == "schema" && c.Property == "required" && w.safeRequired(doc, pointer, action) {
+		ch.Breaking = false
+		ch.Level = contract.ChangeLevelWarn
+	}
+	w.append(ch, doc)
+}
+
+// append adds ch, exempting a breaking change in an unstable operation.
+func (w *walker) append(ch contract.Change, doc map[string]any) {
+	if ch.Breaking {
+		if level := unstableLevel(doc, ch.Pointer); level != "" {
 			ch.Breaking = false
 			ch.Level = contract.ChangeLevelWarn
 			ch.Stability = StabilityExtension + ": " + level
 		}
 	}
 	w.out = append(w.out, ch)
+}
+
+// safeRequired reports whether a required entry added to or removed from
+// the schema at pointer cannot break clients: added where the client only
+// reads the schema, or removed where it only sends it.
+func (w *walker) safeRequired(doc map[string]any, pointer, action string) bool {
+	if doc == nil {
+		return false
+	}
+	cache := &w.afterDirs
+	if action == changes.ActionRemoved {
+		cache = &w.beforeDirs
+	}
+	if *cache == nil {
+		*cache = directions(doc)
+	}
+	dirs := *cache
+	switch pointerDirection(doc, dirs, pointer) {
+	case dirResponse:
+		return action == changes.ActionAdded
+	case dirRequest:
+		return action == changes.ActionRemoved
+	}
+	return false
+}
+
+type namedParam struct {
+	name     string
+	required bool
+}
+
+// parameterList returns the parameters of the list at pointer in doc, each
+// named from its local $ref target when it has one.
+func parameterList(doc map[string]any, pointer string) []namedParam {
+	list, _ := lookup(doc, pointer).([]any)
+	out := make([]namedParam, 0, len(list))
+	for _, v := range list {
+		p, _ := v.(map[string]any)
+		if ref, ok := p["$ref"].(string); ok {
+			target, _ := lookup(doc, strings.TrimPrefix(ref, "#")).(map[string]any)
+			if target == nil {
+				out = append(out, namedParam{name: unescape(ref[strings.LastIndex(ref, "/")+1:])})
+				continue
+			}
+			p = target
+		}
+		name, _ := p["name"].(string)
+		required, _ := p["required"].(bool)
+		out = append(out, namedParam{name: name, required: required})
+	}
+	return out
 }
 
 // propertyKind is the property segment of a change kind. Keys that are
