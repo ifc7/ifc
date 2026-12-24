@@ -21,17 +21,23 @@ Arguments:
   ref  Optional hub ref of one owned interface (as in ifc.yaml); omit to push all
 
 Requires login (or IFC_TOKEN) and a prior ifc commit. When an owned interface
-has no ref yet, creates it on the hub and prompts for the owner (user or
-organization). With --non-interactive, such interfaces are skipped instead.
+has no ref yet, creates it on the hub for the user or organization given with
+--owner, or prompts for the owner. With --non-interactive and no --owner, such
+interfaces are skipped.
 
 With --json, prints one JSON document to stdout when finished, even on failure:
   {"interfaces": [{"name", "ref", "path", "status", "revisionIds", "reason", "error"}]}
 where status is pushed, up_to_date, skipped, failed or not_attempted. Messages
-go to stderr. Exits 0 only if every interface not skipped was pushed or up to date.
+go to stderr. Exits 0 only if every interface was pushed or up to date; exits 7
+if any interface was skipped unless --allow-skipped is set.
 `,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		asJSON, err := cmd.Flags().GetBool("json")
+		if err != nil {
+			return err
+		}
+		allowSkipped, err := cmd.Flags().GetBool("allow-skipped")
 		if err != nil {
 			return err
 		}
@@ -47,7 +53,19 @@ go to stderr. Exits 0 only if every interface not skipped was pushed or up to da
 				return err
 			}
 		}
-		return pushErr
+		if pushErr != nil {
+			return pushErr
+		}
+		if !allowSkipped {
+			if n := report.SkippedCount(); n > 0 {
+				label := "interfaces"
+				if n == 1 {
+					label = "interface"
+				}
+				return &ExitError{Code: ExitPartial, Err: fmt.Errorf("%d %s skipped", n, label)}
+			}
+		}
+		return nil
 	},
 }
 
@@ -62,7 +80,14 @@ func runPush(cmd *cobra.Command, args []string) (*project.PushReport, error) {
 	if err != nil {
 		return project.NewPushReport(), fmt.Errorf("error loading project config: %w", err)
 	}
-	params := project.PushParams{NonInteractive: nonInteractive(cmd)}
+	owner, err := cmd.Flags().GetString("owner")
+	if err != nil {
+		return project.NewPushReport(), err
+	}
+	params := project.PushParams{
+		Owner:          owner,
+		NonInteractive: nonInteractive(cmd),
+	}
 	if len(args) == 1 {
 		params.Name = args[0]
 	}
@@ -92,5 +117,7 @@ func writePushReport(w io.Writer, report *project.PushReport) error {
 
 func init() {
 	pushCmd.Flags().Bool("json", false, "print a JSON report of every owned interface to stdout")
+	pushCmd.Flags().String("owner", "", "owner (user or org slug, @slug, or ID) for creating new interfaces without prompting")
+	pushCmd.Flags().Bool("allow-skipped", false, "exit 0 when one or more interfaces are skipped")
 	rootCmd.AddCommand(pushCmd)
 }
