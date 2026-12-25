@@ -178,6 +178,50 @@ func TestStdin_BaselineFromStdin(t *testing.T) {
 	}
 }
 
+// R2: a piped baseline is read once and used for every target, given by path or
+// taken from ifc.yaml.
+func TestStdin_BaselineForEveryTarget(t *testing.T) {
+	const twoOwned = `own:
+  - name: cats
+    path: cats.yaml
+  - name: pets
+    path: pets.yaml
+`
+	for _, args := range [][]string{
+		{"lint", "cats.yaml", "pets.yaml", "--baseline", "-", "--json"},
+		{"lint", "--baseline", "-", "--json"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			freshCheckout(t, twoOwned, map[string]string{"cats.yaml": testOpenAPI, "pets.yaml": testOpenAPI})
+			pipeStdin(t, testOpenAPIOld)
+
+			stdout, _, err := runIfc(t, args...)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, stdout)
+			}
+			var rep struct {
+				Interfaces []struct {
+					Path    string `json:"path"`
+					Compare *struct {
+						Breaking bool `json:"breaking"`
+					} `json:"compare"`
+				} `json:"interfaces"`
+			}
+			if err := json.Unmarshal([]byte(stdout), &rep); err != nil {
+				t.Fatalf("%v\n%s", err, stdout)
+			}
+			if len(rep.Interfaces) != 2 {
+				t.Fatalf("got %d reports, want 2", len(rep.Interfaces))
+			}
+			for _, r := range rep.Interfaces {
+				if r.Compare == nil || !r.Compare.Breaking {
+					t.Errorf("%s: compare = %+v, want a breaking change against the piped baseline", r.Path, r.Compare)
+				}
+			}
+		})
+	}
+}
+
 // R2: ifc collection validate FILE --interface - takes the interface from the pipe.
 func TestStdin_InterfaceFromStdin(t *testing.T) {
 	t.Chdir(t.TempDir())

@@ -135,10 +135,10 @@ Run `ifc <command> --help` for the full description of any command.
 | --- | --- |
 | `ifc lint [name\|path]...` | Lint specifications and print a 0-100 quality score; with no arguments, all owned interfaces. Can apply hub policy and gates; see [Governance](#governance). |
 | `ifc compare <before> <after>` | Run the default change detector and print whether the change is breaking. Both must be the same type (OpenAPI or JSON Schema). `-v` prints the raw change report. Breaking changes do not fail the command. |
-| `ifc generate <name\|path>` | Generate a Go SDK from an OpenAPI specification. See [Code generation](#code-generation). |
+| `ifc generate <name\|path\|->` | Generate a Go SDK from an OpenAPI specification. See [Code generation](#code-generation). |
 | `ifc collection validate <file>` | Validate a collection offline. See [Collections](#collections). |
 
-Every `<name>` argument is an owned interface name from `ifc.yaml`; `lint`, `compare`, `generate` and `collection validate` also accept file paths.
+Every `<name>` argument is an owned interface name from `ifc.yaml`; `lint`, `compare`, `generate` and `collection validate` also accept file paths, or `-` to read one input from standard input.
 
 The global `--non-interactive` flag makes any command fail instead of prompting.
 
@@ -150,6 +150,7 @@ The global `--non-interactive` flag makes any command fail instead of prompting.
 
 ```bash
 ifc generate rest-api                                   # owned interface → gen/<spec file name>/
+cat openapi.yaml | ifc generate -                       # standard input → gen/
 ifc generate api/openapi.yaml -o internal/api           # into a package of an existing module
 ifc generate api/openapi.yaml -o sdk --module example.com/acme/sdk --version v1.2.0
 ```
@@ -164,7 +165,7 @@ It writes three files:
 
 | Flag | Meaning |
 | --- | --- |
-| `-o, --out <dir>` | Output directory. Default `gen/<spec file name>`. |
+| `-o, --out <dir>` | Output directory. Default `gen/<spec file name>`, or `gen` for standard input. |
 | `--module <path>` | Write a `go.mod` for this module path, making the output a standalone module. Without it, the code is meant for a package inside an existing module: add the modules listed after the run to that module's `go.mod` (`go mod tidy` does it). |
 | `--package <name>` | Go package name. Default: from the output directory. |
 | `--version <v>` | Version recorded in the generated code. Default `v0.0.0`. |

@@ -187,6 +187,7 @@ func checkAll(cmd *cobra.Command, args []string, opts project.CheckOptions) ([]*
 		}
 		source = project.PolicyLocal
 	}
+	opts.LoadBaseline() // once for all targets: it may be standard input
 	reports := make([]*project.CheckReport, 0, len(targets))
 	for _, t := range targets {
 		reports = append(reports, proj.Check(ctx, t, local, source, opts))
