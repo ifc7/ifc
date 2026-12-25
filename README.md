@@ -42,7 +42,7 @@ go install github.com/ifc7/ifc/cmd/ifc@latest
 
 Or from a checkout, `make install` builds `bin/ifc` (with version information) and copies it to `$GOPATH/bin`.
 
-Check the installed version with `ifc version` (commit, build time, Go version and platform too; `--json` for scripts), or `ifc --version` for one line.
+Check the installed version with `ifc version` or `ifc --version`.
 
 ### Shell completion
 
@@ -142,7 +142,7 @@ Run `ifc <command> --help` for the full description of any command.
 
 | Command | What it does |
 | --- | --- |
-| `ifc version [--json]` | Print the version, git commit, build time, Go version and platform. `--json` prints one object with a `schemaVersion` field, the version of the shape of ifc's JSON output. |
+| `ifc version [--json]` | Print the version, the same line as `ifc --version`. `--json` prints an object with the version, commit hash and build time. |
 
 Every `<name>` argument is an owned interface name from `ifc.yaml`; `lint`, `compare`, `generate` and `collection validate` also accept file paths.
 

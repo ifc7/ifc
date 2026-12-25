@@ -3,8 +3,6 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"runtime"
 
 	"github.com/spf13/cobra"
 
@@ -13,12 +11,11 @@ import (
 
 var versionCmd = &cobra.Command{
 	Use:   "version",
-	Short: "Print version and build information",
+	Short: "Print the ifc version",
 	Long: `
-Print the ifc version, git commit, build time, Go version and platform.
+Print the ifc version, the same line as ifc --version.
 
---json prints them as one JSON object with a schemaVersion field: the version
-of the shape of ifc's JSON output, so scripts can check what this binary supports.
+--json prints one JSON object with the version, commit hash and build time.
 Works anywhere; needs no project and no login. Does not take arguments.
 `,
 	Args: cobra.NoArgs,
@@ -27,46 +24,26 @@ Works anywhere; needs no project and no login. Does not take arguments.
 		if err != nil {
 			return err
 		}
-		info := currentBuildInfo()
 		if asJSON {
 			enc := json.NewEncoder(cmd.OutOrStdout())
 			enc.SetIndent("", "  ")
-			return enc.Encode(info)
+			return enc.Encode(buildInfo{
+				Version:   internal.BuildVersion,
+				Commit:    internal.GitCommit,
+				BuildTime: internal.BuildTime,
+			})
 		}
-		return writeVersionText(cmd.OutOrStdout(), info)
+		root := cmd.Root()
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s version %s\n", root.Name(), root.Version)
+		return err
 	},
 }
 
-// buildInfo is what `ifc version` prints. Its JSON keys are part of the contract
-// that internal.JSONSchemaVersion versions.
+// buildInfo is what `ifc version --json` prints.
 type buildInfo struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Version       string `json:"version"`
-	Commit        string `json:"commit"`
-	BuildTime     string `json:"buildTime"`
-	GoVersion     string `json:"goVersion"`
-	OS            string `json:"os"`
-	Arch          string `json:"arch"`
-}
-
-// currentBuildInfo reads the values set at build time (ldflags or Go build info)
-// and the runtime this binary was built for.
-func currentBuildInfo() buildInfo {
-	return buildInfo{
-		SchemaVersion: internal.JSONSchemaVersion,
-		Version:       internal.BuildVersion,
-		Commit:        internal.GitCommit,
-		BuildTime:     internal.BuildTime,
-		GoVersion:     runtime.Version(),
-		OS:            runtime.GOOS,
-		Arch:          runtime.GOARCH,
-	}
-}
-
-func writeVersionText(w io.Writer, info buildInfo) error {
-	_, err := fmt.Fprintf(w, "ifc %s\ncommit:     %s\nbuilt:      %s\ngo:         %s\nplatform:   %s/%s\n",
-		info.Version, info.Commit, info.BuildTime, info.GoVersion, info.OS, info.Arch)
-	return err
+	Version   string `json:"version"`
+	Commit    string `json:"commit"`
+	BuildTime string `json:"buildTime"`
 }
 
 func init() {
