@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ifc7/ifc/internal/pkg/fileio"
 	"github.com/ifc7/ifc/internal/project"
 	"github.com/ifc7/ifc/internal/ui"
 	"github.com/ifc7/ifc/pkg/governance/check"
@@ -18,15 +19,19 @@ import (
 )
 
 var lintCmd = &cobra.Command{
-	Use:   "lint [name|path]...",
+	Use:   "lint [name|path|-]...",
 	Short: "Lint interface specifications and check governance gates",
 	Long: `
 Lint one or more specifications, score them and optionally check governance gates.
 
 Arguments:
-  name|path  Owned interface name from ifc.yaml, or a file path
+  name|path  Owned interface name from ifc.yaml, or a file path, or - for
+             standard input (a file named "-" is "./-")
              With no arguments, lints all owned interfaces
              File paths work even without an ifc.yaml project
+
+Standard input is read once, so at most one of the arguments and --baseline can
+be -. --hub and --gate need an owned interface, so they cannot be used with -.
 
 Policy (pick at most one; the default is the built-in ruleset):
   --hub              Use each interface's effective policy on the hub: the ruleset of its
@@ -86,6 +91,9 @@ type lintReport struct {
 
 func runLint(cmd *cobra.Command, args []string) error {
 	f := lintOpts
+	if err := atMostOneStdin(append(append([]string{}, args...), f.baseline)...); err != nil {
+		return err
+	}
 	opts, err := f.checkOptions(cmd)
 	if err != nil {
 		return &UsageError{Err: err}
@@ -153,6 +161,13 @@ func runLint(cmd *cobra.Command, args []string) error {
 func checkAll(cmd *cobra.Command, args []string, opts project.CheckOptions) ([]*project.CheckReport, error) {
 	ctx := cmd.Context()
 	hub := opts.Hub || opts.Stage != ""
+	if hub {
+		for _, a := range args {
+			if fileio.IsStdin(a) {
+				return nil, errors.New("- cannot be used with --hub or --gate: they need an owned interface from ifc.yaml")
+			}
+		}
+	}
 	proj, err := project.Load()
 	var targets []project.CheckTarget
 	if err != nil {
@@ -178,6 +193,7 @@ func checkAll(cmd *cobra.Command, args []string, opts project.CheckOptions) ([]*
 		}
 		source = project.PolicyLocal
 	}
+	opts.LoadBaseline() // once for all targets: it may be standard input
 	reports := make([]*project.CheckReport, 0, len(targets))
 	for _, t := range targets {
 		reports = append(reports, proj.Check(ctx, t, local, source, opts))
@@ -410,7 +426,7 @@ func init() {
 	f.BoolVar(&lintOpts.hub, "hub", false, "lint with each interface's effective policy on the hub")
 	f.StringVar(&lintOpts.gate, "gate", "", "evaluate the hub's gates for a stage: push or release (implies --hub)")
 	f.StringVar(&lintOpts.ruleset, "ruleset", "", "lint with a local OpenLint ruleset file")
-	f.StringVar(&lintOpts.baseline, "baseline", "", "specification file to compare against, or none (default with --hub: the latest release)")
+	f.StringVar(&lintOpts.baseline, "baseline", "", "specification file to compare against, - for standard input, or none (default with --hub: the latest release)")
 	f.StringVar(&lintOpts.baselineVersion, "baseline-version", "", "version of the --baseline file, for breaking: requireMajor")
 	f.StringVar(&lintOpts.releaseVersion, "release-version", "", "version being released, with --gate release")
 	f.StringVar(&lintOpts.failOn, "fail-on", "", "fail when an unwaived finding is at this severity or above: error, warn, info or hint")

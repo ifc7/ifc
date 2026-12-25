@@ -47,6 +47,9 @@ type CheckOptions struct {
 	// at push, and the highest release below Version at release. Without
 	// Hub the default is nothing.
 	Baseline string
+	// BaselineFile is the loaded Baseline file, shared by every target of a
+	// run: standard input can be read only once. Set it with LoadBaseline.
+	BaselineFile *BaselineFile
 	// BaselineVersion is the version of a Baseline file, for
 	// breaking: requireMajor.
 	BaselineVersion string
@@ -55,6 +58,25 @@ type CheckOptions struct {
 	// Gates are extra gates from the command line. They run at Stage, or at
 	// push when Stage is empty.
 	Gates []policy.Gate
+}
+
+// BaselineFile is a baseline specification that was read from a file or
+// standard input, or the error from reading it.
+type BaselineFile struct {
+	document []byte
+	typ      client.InterfaceType
+	err      error
+}
+
+// LoadBaseline reads the Baseline file, if there is one, into BaselineFile.
+// Check reports a read error for each target, as it does for other problems
+// with a target's inputs.
+func (o *CheckOptions) LoadBaseline() {
+	if o.Baseline == "" || o.Baseline == BaselineNone {
+		return
+	}
+	raw, typ, _, err := readSpecFile(o.Baseline)
+	o.BaselineFile = &BaselineFile{document: raw, typ: typ, err: err}
 }
 
 // PolicyInfo describes the policy a check used.
@@ -245,14 +267,17 @@ func (p *Project) Check(ctx context.Context, t CheckTarget, local check.Policy, 
 	switch {
 	case opts.Baseline == BaselineNone:
 	case opts.Baseline != "":
-		b, btyp, _, err := readSpecFile(opts.Baseline)
-		if err != nil {
-			return fail(fmt.Errorf("baseline: %w", err))
+		if opts.BaselineFile == nil {
+			opts.LoadBaseline()
 		}
-		if btyp != typ {
-			return fail(fmt.Errorf("baseline %s is %s but %s is %s", opts.Baseline, btyp, t.Path, typ))
+		b := opts.BaselineFile
+		if b.err != nil {
+			return fail(fmt.Errorf("baseline: %w", b.err))
 		}
-		in.Baseline = &check.Baseline{Document: b, Version: opts.BaselineVersion, Name: opts.Baseline}
+		if b.typ != typ {
+			return fail(fmt.Errorf("baseline %s is %s but %s is %s", opts.Baseline, b.typ, t.Path, typ))
+		}
+		in.Baseline = &check.Baseline{Document: b.document, Version: opts.BaselineVersion, Name: opts.Baseline}
 		rep.Baseline = &BaselineInfo{Source: "file", Path: opts.Baseline, Version: opts.BaselineVersion}
 	case hub:
 		base, version, err := p.baselineRelease(ctx, ifcID, stage, opts.Version)
