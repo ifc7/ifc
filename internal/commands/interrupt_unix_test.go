@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/ifc7/ifc/internal"
 )
 
 // TestHelperIfc is not a test: TestInterrupt runs the test binary again with
@@ -78,5 +80,60 @@ func TestInterrupt(t *testing.T) {
 				t.Fatalf("ifc.yaml changed: %q, %v", got, readErr)
 			}
 		})
+	}
+}
+
+// Ctrl-C does not hide that the project files could not be saved: push may already
+// have changed the hub, so the user must know the local files are out of date.
+func TestInterrupt_PushReportsFailedSave(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only directory")
+	}
+	hub := newFakeHub()
+	hub.addInterface(restID, "rest-api", restV1)
+	startHub(t, hub)
+	freshCheckout(t, restOnlyYAML, map[string]string{"api/v0.yaml": restV2})
+	for _, args := range [][]string{{"fetch", "--owned"}, {"commit", "--notes", "v2"}} {
+		if _, stderr, err := runIfc(t, append(args, "--non-interactive")...); err != nil {
+			t.Fatalf("%s: %v\n%s", args[0], err, stderr)
+		}
+	}
+	hits := startHangingHub(t) // from here on the hub never answers
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperIfc$")
+	cmd.Env = append(os.Environ(), "IFC_HELPER_ARGS=push --non-interactive")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	kill := time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
+	defer kill.Stop()
+	for deadline := time.Now().Add(9 * time.Second); hits.Load() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			t.Fatalf("ifc never reached the hub\nstderr: %s", stderr.String())
+		}
+	}
+	// push holds its lock and waits for the hub, so only the save is left to fail.
+	if err := os.Chmod(internal.IfcFolder, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(internal.IfcFolder, 0o755) })
+	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	if got := cmd.ProcessState.ExitCode(); got != 130 {
+		t.Errorf("exit = %d, want 130", got)
+	}
+	for _, want := range []string{"interrupted", "failed to write project changes", "permission denied"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr is missing %q:\n%s", want, stderr.String())
+		}
+	}
+	if strings.Contains(stderr.String(), "context canceled") {
+		t.Errorf("stderr shows the canceled request, which is only noise:\n%s", stderr.String())
 	}
 }

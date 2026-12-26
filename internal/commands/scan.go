@@ -44,7 +44,7 @@ Only updates ifc.yaml; run ifc commit to snapshot selected files.
 		if err != nil {
 			return fmt.Errorf("error scanning for interfaces: %w", err)
 		}
-		if err := proj.Write(); err != nil {
+		if err := saveProject(proj); err != nil {
 			return fmt.Errorf("error writing project changes: %w", err)
 		}
 		ui.PrintMessages(messages)

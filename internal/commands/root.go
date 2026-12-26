@@ -13,6 +13,7 @@ import (
 
 	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/httpx"
+	"github.com/ifc7/ifc/internal/project"
 	"github.com/ifc7/ifc/internal/ui"
 )
 
@@ -74,22 +75,46 @@ func Execute() {
 func beforeEachCommand(cmd *cobra.Command, args []string) error {
 	configureLogging(cmd)
 	if err := applyRetries(cmd, args); err != nil {
-		return err
+		return &UsageError{Err: err}
 	}
-	return applyTimeout(cmd, args)
+	if err := applyTimeout(cmd, args); err != nil {
+		return &UsageError{Err: err}
+	}
+	return nil
 }
 
-// ExitInterrupted is the exit status after Ctrl-C or SIGTERM: 128 + SIGINT, as shells report it.
-const ExitInterrupted = 130
+// saveError is a failure to write the project files. interruptedError looks for it.
+type saveError struct {
+	err error
+}
+
+func (e *saveError) Error() string { return e.err.Error() }
+func (e *saveError) Unwrap() error { return e.err }
+
+// saveProject writes the project files. Every command that saves uses it, so
+// that a failure is still reported after Ctrl-C.
+func saveProject(proj *project.Project) error {
+	if err := proj.Write(); err != nil {
+		return &saveError{err: err}
+	}
+	return nil
+}
 
 // interruptedError turns the error of a command stopped by a signal into an
 // "interrupted" error with exit status ExitInterrupted. ctx is the signal context.
+// The canceled call itself is only noise, but a failure to save the project files
+// is kept: the hub may already have changes that the files do not show.
 // A command that finished without an error keeps its success.
 func interruptedError(ctx context.Context, err error) error {
 	if err == nil || ctx.Err() == nil {
 		return err
 	}
-	return &ExitError{Code: ExitInterrupted, Err: errors.New("interrupted")}
+	msg := errors.New("interrupted")
+	var se *saveError
+	if errors.As(err, &se) {
+		msg = fmt.Errorf("interrupted; also failed to write project changes: %w", se)
+	}
+	return &ExitError{Code: ExitInterrupted, Err: msg}
 }
 
 func init() {

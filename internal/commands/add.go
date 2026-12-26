@@ -49,7 +49,7 @@ into the manifest.
 		if err != nil {
 			return fmt.Errorf("error adding locally owned interface: %w", err)
 		}
-		err = proj.Write()
+		err = saveProject(proj)
 		if err != nil {
 			return fmt.Errorf("error writing project changes: %w", err)
 		}

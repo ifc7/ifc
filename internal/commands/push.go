@@ -69,9 +69,9 @@ func runPush(cmd *cobra.Command, args []string) (*project.PushReport, error) {
 	report, pushErr := proj.Push(cmd.Context(), params)
 	// Persist any successful updates even if a later interface failed.
 	// Otherwise the next push retries work that already landed on the server.
-	if writeErr := proj.Write(); writeErr != nil {
+	if writeErr := saveProject(proj); writeErr != nil {
 		if pushErr != nil {
-			return report, fmt.Errorf("error pushing interfaces: %w (also failed to write project changes: %v)", pushErr, writeErr)
+			return report, fmt.Errorf("error pushing interfaces: %w (also failed to write project changes: %w)", pushErr, writeErr)
 		}
 		return report, fmt.Errorf("error writing project changes: %w", writeErr)
 	}
