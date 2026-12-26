@@ -151,6 +151,8 @@ Every `<name>` argument is an owned interface name from `ifc.yaml`; `lint`, `com
 
 The global `--non-interactive` flag makes any command fail instead of prompting.
 
+Two more global flags control the network: `--timeout <duration>` stops the whole command after that long, such as `90s` or `5m` (default: no limit), and `--retries <n>` sets how many times a failed read from the hub is retried, from 0 to 10 (default 3).
+
 ---
 
 # Code generation
@@ -254,6 +256,7 @@ ifc push --non-interactive --json > result.json
 | --- | --- |
 | `IFC_TOKEN` | Access token used for every hub request, in place of the stored login. |
 | `IFC_HUB_URL` | Hub base URL (default `https://ifc7.dev`; the API is at `<IFC_HUB_URL>/api/v0/`). Refs in `ifc.yaml` keep their canonical host. |
+| `IFC_TIMEOUT` / `IFC_RETRIES` | Same as `--timeout` / `--retries`; the flag wins. |
 | `CI` | `true` or `1` turns on `--non-interactive`. |
 | `NO_COLOR` / `CLICOLOR_FORCE=1` | Turn colored output off / force it on. |
 
@@ -270,6 +273,7 @@ Every command exits with one of these codes, so a pipeline can tell "retry later
 | 4 | Authentication or permission | Not logged in, login expired, IFC_TOKEN rejected, HTTP 401 or 403 |
 | 5 | Hub unavailable | Connection failure, timeout, HTTP 429 or 5xx |
 | 6 | Internal error | A crash, which is a bug in ifc |
+| 130 | Interrupted | Ctrl-C or SIGTERM stopped the command |
 
 These codes are stable: a code keeps its meaning in later releases. New codes may be added, so treat any non-zero code you do not recognize as a failure.
 

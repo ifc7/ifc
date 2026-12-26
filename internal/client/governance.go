@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ifc7/ifc/internal"
+	"github.com/ifc7/ifc/internal/httpx"
 	"github.com/ifc7/ifc/internal/pkg/httperr"
 	"github.com/ifc7/ifc/pkg/governance/findings"
 	"github.com/ifc7/ifc/pkg/governance/policy"
@@ -94,7 +95,7 @@ func FetchRulesetRef(ctx context.Context, doer HttpRequestDoer, ref ruleset.Ref)
 		return nil, err
 	}
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = httpx.NewClient()
 	}
 	rsp, err := doer.Do(req)
 	if err != nil {

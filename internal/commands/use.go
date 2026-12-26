@@ -37,7 +37,7 @@ metadata into .ifc/manifest.json.
 		if err != nil {
 			return fmt.Errorf("error using remote interfaces: %w", err)
 		}
-		err = proj.Write()
+		err = saveProject(proj)
 		if err != nil {
 			return fmt.Errorf("error writing project changes: %w", err)
 		}
