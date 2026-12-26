@@ -13,6 +13,7 @@ import (
 
 	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/httpx"
+	"github.com/ifc7/ifc/internal/ui"
 )
 
 const verboseFlag = "verbose"
@@ -95,6 +96,8 @@ func init() {
 	rootCmd.CompletionOptions.HiddenDefaultCmd = true
 	rootCmd.PersistentFlags().Bool(nonInteractiveFlag, false,
 		"never prompt; fail where input is needed (implied when CI=true or stdin is not a terminal)")
+	rootCmd.PersistentFlags().BoolVar(&ui.NoColor, "no-color", false,
+		"disable colored output (also NO_COLOR=1 or TERM=dumb)")
 	rootCmd.PersistentFlags().Bool(verboseFlag, false, "enable verbose debug logging to stderr")
 	rootCmd.PersistentFlags().Duration(timeoutFlag, 0,
 		"stop the command after this long, e.g. 90s or 5m; 0 means no limit (env IFC_TIMEOUT)")

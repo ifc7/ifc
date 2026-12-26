@@ -213,7 +213,7 @@ func TestProject_CommitNonInteractive(t *testing.T) {
 			manifest:    mustParseManifest(t, testManifestBytes),
 			params:      CommitParams{NonInteractive: true},
 			expNotes:    testutils.Ptr(""),
-			expWarnings: []string{`Skipping "new-api": no ref in ifc.yaml. Run 'ifc push' interactively once to create it.`},
+			expWarnings: []string{`Skipping "new-api": not committed yet. Run 'ifc commit' interactively once to add it.`},
 		},
 		"owned with ref but not fetched fails": {
 			config:   Config{Own: []Owned{restAPI}},

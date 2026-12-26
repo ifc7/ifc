@@ -53,6 +53,11 @@ go to stderr. Exits 0 only if every interface not skipped was pushed or up to da
 
 // runPush loads the project, pushes and persists the result. The report is never nil.
 func runPush(cmd *cobra.Command, args []string) (*project.PushReport, error) {
+	unlock, err := lockProject()
+	if err != nil {
+		return project.NewPushReport(), err
+	}
+	defer unlock()
 	proj, err := project.Load()
 	if err != nil {
 		return project.NewPushReport(), fmt.Errorf("error loading project config: %w", err)
