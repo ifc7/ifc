@@ -333,3 +333,45 @@ func TestLintExitStatusFollowsCause(t *testing.T) {
 		t.Fatalf("err = %v, want the HTTP 503 to stay reachable for the hint", err)
 	}
 }
+
+// Only a wrong reference is reported as one. Any other failure of the hub lookup
+// names its own cause, so nobody looks for a typo during an outage.
+func TestUseReportsTheCause(t *testing.T) {
+	const pathRef = "ifc7.dev/i/interface-7/rest-api"
+	for name, tt := range map[string]struct {
+		status      int  // the hub's answer to every request
+		unreachable bool // nothing listens at IFC_HUB_URL
+		ref         string
+		wantCode    int
+		wantStderr  string
+		wantInvalid bool
+	}{
+		"unreachable":           {unreachable: true, ref: pathRef, wantCode: ExitUnavailable, wantStderr: "error fetching interface " + pathRef + ": Get "},
+		"unreachable, id":       {unreachable: true, ref: restID, wantCode: ExitUnavailable, wantStderr: "error fetching interface " + restID + ": Get "},
+		"401":                   {status: 401, ref: pathRef, wantCode: ExitAuth, wantStderr: "IFC_TOKEN was rejected by the hub (HTTP 401)"},
+		"403":                   {status: 403, ref: pathRef, wantCode: ExitAuth, wantStderr: "HTTP 403"},
+		"429":                   {status: 429, ref: pathRef, wantCode: ExitUnavailable, wantStderr: "HTTP 429"},
+		"503":                   {status: 503, ref: pathRef, wantCode: ExitUnavailable, wantStderr: "HTTP 503"},
+		"503, id":               {status: 503, ref: restID, wantCode: ExitUnavailable, wantStderr: "HTTP 503"},
+		"404 is a wrong ref":    {status: 404, ref: pathRef, wantCode: ExitFailure, wantStderr: "HTTP 404", wantInvalid: true},
+		"bad format, wrong ref": {status: 503, ref: "invalid", wantCode: ExitFailure, wantStderr: "error resolving ref invalid", wantInvalid: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hub := newFakeHub()
+			hub.statusAll = tt.status
+			startHub(t, hub)
+			if tt.unreachable {
+				srv := httptest.NewServer(http.NotFoundHandler())
+				srv.Close()
+				t.Setenv(internal.EnvHubURL, srv.URL)
+			}
+			freshCheckout(t, "use: []\n", map[string]string{})
+
+			code, stderr := runExit(t, "use", tt.ref)
+			wantStatus(t, code, stderr, tt.wantCode, tt.wantStderr)
+			if got := strings.Contains(stderr, "invalid reference"); got != tt.wantInvalid {
+				t.Errorf("says \"invalid reference\" = %v, want %v:\n%s", got, tt.wantInvalid, stderr)
+			}
+		})
+	}
+}

@@ -3,8 +3,10 @@ package project
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,6 +21,7 @@ import (
 	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/client"
 	"github.com/ifc7/ifc/internal/pkg/fileio"
+	"github.com/ifc7/ifc/internal/pkg/httperr"
 	"github.com/ifc7/ifc/internal/pkg/testutils"
 	"github.com/ifc7/ifc/internal/tui"
 )
@@ -250,6 +253,120 @@ func TestProject_Use(t *testing.T) {
 			}
 			if !reflect.DeepEqual(proj.config, tc.expConfig) {
 				t.Fatalf("expected config to be %v, got %v", tc.expConfig, proj.config)
+			}
+		})
+	}
+}
+
+// resolveRef and resolveRefToID return ErrInvalidRef only when the ref is wrong.
+func TestProject_ResolveRefErrors(t *testing.T) {
+	const (
+		pathRef = "ifc7.dev/i/interface7/rest-api"
+		idRef   = "interface_01kn3ma93qe59r0p8kw6821y2n"
+	)
+	netErr := &url.Error{Op: "Get", URL: "https://ifc7.dev", Err: errors.New("connection refused")}
+	resolvers := map[string]func(*Project, string) error{
+		"resolveRef": func(p *Project, ref string) error {
+			_, err := p.resolveRef(t.Context(), ref)
+			return err
+		},
+		"resolveRefToID": func(p *Project, ref string) error {
+			_, err := p.resolveRefToID(t.Context(), ref)
+			return err
+		},
+	}
+	check := func(t *testing.T, resolver, ref string, status int, lookupErr error, wantInvalid bool, wantMsg string) {
+		t.Helper()
+		proj, err := projectWithMockClient(t, Config{}, Manifest{}, func(mock *client.MockClientWithResponsesIfc) {
+			mock.EXPECT().
+				GetInterfaceByCanonicalPathWithResponse(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				Return(nil, status, lookupErr).AnyTimes()
+			resp := &client.GetInterfaceResponse{HTTPResponse: &http.Response{StatusCode: status}}
+			if lookupErr != nil {
+				resp = nil
+			}
+			mock.EXPECT().GetInterfaceWithResponse(gomock.Any(), gomock.Any()).Return(resp, lookupErr).AnyTimes()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = resolvers[resolver](proj, ref)
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		if got := errors.Is(err, ErrInvalidRef); got != wantInvalid {
+			t.Errorf("errors.Is(err, ErrInvalidRef) = %v, want %v: %v", got, wantInvalid, err)
+		}
+		if !strings.Contains(err.Error(), wantMsg) {
+			t.Errorf("err = %v, want it to contain %q", err, wantMsg)
+		}
+		if lookupErr != nil && !errors.Is(err, lookupErr) {
+			t.Errorf("err = %v, want the network error to stay reachable", err)
+		}
+		if se, ok := httperr.As(err); lookupErr == nil && status != 0 && status != http.StatusOK && (!ok || se.StatusCode != status) {
+			t.Errorf("err = %v, want HTTP %d to stay reachable", err, status)
+		}
+	}
+	for resolver := range resolvers {
+		for _, ref := range []string{pathRef, idRef} {
+			for name, tc := range map[string]struct {
+				status      int
+				err         error
+				wantInvalid bool
+				wantMsg     string
+			}{
+				"network error": {err: netErr, wantMsg: "connection refused"},
+				"401":           {status: 401, wantMsg: "HTTP 401"},
+				"403":           {status: 403, wantMsg: "HTTP 403"},
+				"404":           {status: 404, wantInvalid: true, wantMsg: "HTTP 404"},
+				"429":           {status: 429, wantMsg: "HTTP 429"},
+				"503":           {status: 503, wantMsg: "HTTP 503"},
+			} {
+				t.Run(resolver+"/"+ref+"/"+name, func(t *testing.T) {
+					check(t, resolver, ref, tc.status, tc.err, tc.wantInvalid, tc.wantMsg)
+				})
+			}
+		}
+		t.Run(resolver+"/bad format", func(t *testing.T) {
+			check(t, resolver, "invalid", 0, nil, true, "invalid reference")
+		})
+	}
+}
+
+// A 200 whose body lacks what ifc needs is the hub's fault, not the ref's.
+func TestProject_ResolveRefUnexpectedBody(t *testing.T) {
+	const idRef = "interface_01kn3ma93qe59r0p8kw6821y2n"
+	for name, tc := range map[string]struct {
+		ref  string
+		toID bool
+		meta *client.CanonicalInterfaceMeta
+		body *client.Interface
+	}{
+		"resolveRef, no body":           {ref: idRef},
+		"resolveRef, no canonicalUrl":   {ref: idRef, body: &client.Interface{Id: idRef}},
+		"resolveRefToID, no body":       {ref: idRef, toID: true},
+		"resolveRefToID, no id":         {ref: idRef, toID: true, body: &client.Interface{}},
+		"resolveRefToID, path, no body": {ref: "ifc7.dev/i/interface7/rest-api", toID: true},
+		"resolveRefToID, path, no id":   {ref: "ifc7.dev/i/interface7/rest-api", toID: true, meta: &client.CanonicalInterfaceMeta{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			proj, err := projectWithMockClient(t, Config{}, Manifest{}, func(mock *client.MockClientWithResponsesIfc) {
+				mock.EXPECT().
+					GetInterfaceByCanonicalPathWithResponse(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					Return(tc.meta, http.StatusOK, nil).AnyTimes()
+				mock.EXPECT().GetInterfaceWithResponse(gomock.Any(), gomock.Any()).
+					Return(&client.GetInterfaceResponse{HTTPResponse: &http.Response{StatusCode: http.StatusOK}, JSON200: tc.body}, nil).AnyTimes()
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.toID {
+				_, err = proj.resolveRefToID(t.Context(), tc.ref)
+			} else {
+				_, err = proj.resolveRef(t.Context(), tc.ref)
+			}
+			if err == nil || errors.Is(err, ErrInvalidRef) || !strings.Contains(err.Error(), "unexpected response body") {
+				t.Fatalf("err = %v, want an unexpected response body and not ErrInvalidRef", err)
 			}
 		})
 	}

@@ -523,6 +523,18 @@ func (p *Project) ownedToPush(params PushParams) ([]Owned, error) {
 // -----
 // -----
 
+// errUnexpectedBody means that the hub answered 200 without the data ifc needs.
+var errUnexpectedBody = errors.New("unexpected response body")
+
+// refLookupError describes a failed hub lookup of ref. Only a 404 means that the
+// ref is wrong; any other failure keeps its own cause.
+func refLookupError(ref string, err error) error {
+	if se, ok := httperr.As(err); ok && se.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
+	}
+	return fmt.Errorf("error fetching interface %s: %w", ref, err)
+}
+
 // resolveRef verifies the existence of an interface reference and returns a canonical version
 func (p *Project) resolveRef(ctx context.Context, ref string) (string, error) {
 	if parsed, ok := parsePathRef(ref); ok {
@@ -532,10 +544,10 @@ func (p *Project) resolveRef(ctx context.Context, ref string) (string, error) {
 		}
 		_, status, err := c.GetInterfaceByCanonicalPathWithResponse(ctx, parsed.host, parsed.ownerPath(), parsed.name)
 		if err != nil {
-			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
+			return "", refLookupError(ref, err)
 		}
 		if status != http.StatusOK {
-			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, httperr.Status(status))
+			return "", refLookupError(ref, httperr.Status(status))
 		}
 		return parsed.canonical(), nil
 	}
@@ -546,17 +558,17 @@ func (p *Project) resolveRef(ctx context.Context, ref string) (string, error) {
 		}
 		i, err := c.GetInterfaceWithResponse(ctx, ref)
 		if err != nil {
-			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
+			return "", refLookupError(ref, err)
 		}
 		if i.StatusCode() != http.StatusOK {
-			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, httperr.Status(i.StatusCode()))
+			return "", refLookupError(ref, httperr.Status(i.StatusCode()))
 		}
 		if i.JSON200 == nil {
-			return "", fmt.Errorf("%w: error fetching interface %s: unexpected response body", ErrInvalidRef, ref)
+			return "", refLookupError(ref, errUnexpectedBody)
 		}
 		cfgRef, err := configRefFromCanonicalURL(i.JSON200.CanonicalUrl)
 		if err != nil {
-			return "", fmt.Errorf("%w: interface %s missing canonicalUrl: %w", ErrInvalidRef, ref, err)
+			return "", refLookupError(ref, fmt.Errorf("%w: %w", errUnexpectedBody, err))
 		}
 		return cfgRef, nil
 	}
@@ -572,13 +584,13 @@ func (p *Project) resolveRefToID(ctx context.Context, ref string) (client.Interf
 		}
 		meta, status, err := c.GetInterfaceByCanonicalPathWithResponse(ctx, parsed.host, parsed.ownerPath(), parsed.name)
 		if err != nil {
-			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
+			return "", refLookupError(ref, err)
 		}
 		if status != http.StatusOK {
-			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, httperr.Status(status))
+			return "", refLookupError(ref, httperr.Status(status))
 		}
 		if meta == nil || meta.Id == "" {
-			return "", fmt.Errorf("%w: error fetching interface %s: response body is nil", ErrInvalidRef, ref)
+			return "", refLookupError(ref, errUnexpectedBody)
 		}
 		return meta.Id, nil
 	}
@@ -589,10 +601,13 @@ func (p *Project) resolveRefToID(ctx context.Context, ref string) (client.Interf
 		}
 		response, err := c.GetInterfaceWithResponse(ctx, ref)
 		if err != nil {
-			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, err)
+			return "", refLookupError(ref, err)
 		}
 		if response.StatusCode() != http.StatusOK {
-			return "", fmt.Errorf("%w: error fetching interface %s: %w", ErrInvalidRef, ref, httperr.Status(response.StatusCode()))
+			return "", refLookupError(ref, httperr.Status(response.StatusCode()))
+		}
+		if response.JSON200 == nil || response.JSON200.Id == "" {
+			return "", refLookupError(ref, errUnexpectedBody)
 		}
 		return response.JSON200.Id, nil
 	}
