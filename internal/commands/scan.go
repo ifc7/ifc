@@ -47,7 +47,7 @@ Only updates ifc.yaml; run ifc commit to snapshot selected files.
 		if err := proj.Write(); err != nil {
 			return fmt.Errorf("error writing project changes: %w", err)
 		}
-		ui.PrintMessages(messages)
+		ui.FprintMessages(cmd.ErrOrStderr(), messages)
 		return nil
 	},
 }

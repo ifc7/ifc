@@ -36,12 +36,8 @@ go to stderr. Exits 0 only if every interface not skipped was pushed or up to da
 			return err
 		}
 		// In JSON mode stdout carries only the report.
-		messageOut := cmd.OutOrStdout()
-		if asJSON {
-			messageOut = cmd.ErrOrStderr()
-		}
 		report, pushErr := runPush(cmd, args)
-		ui.FprintMessages(messageOut, report.Messages)
+		ui.FprintMessages(cmd.ErrOrStderr(), report.Messages)
 		if asJSON {
 			if err := writePushReport(cmd.OutOrStdout(), report); err != nil {
 				return err
