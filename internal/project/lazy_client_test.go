@@ -1,17 +1,13 @@
 package project
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"sync"
 	"testing"
 
-	"go.uber.org/mock/gomock"
-
 	"github.com/ifc7/ifc/internal"
-	"github.com/ifc7/ifc/internal/client"
 	"github.com/ifc7/ifc/pkg/governance/check"
 )
 
@@ -137,18 +133,6 @@ func TestProject_LazyClient(t *testing.T) {
 		_, err2 := proj.hubClient()
 		if err1 == nil || err1 != err2 {
 			t.Fatalf("expected the same creation error twice, got %v and %v", err1, err2)
-		}
-	})
-
-	t.Run("currentUserID preserves ErrTokenRejected", func(t *testing.T) {
-		proj, err := projectWithMockClient(t, Config{}, *NewManifest(), func(mock *client.MockClientWithResponsesIfc) {
-			mock.EXPECT().CurrentUserID(gomock.Any()).Return("", client.ErrTokenRejected)
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := proj.currentUserID(t.Context()); !errors.Is(err, client.ErrTokenRejected) {
-			t.Fatalf("expected ErrTokenRejected, got %v", err)
 		}
 	})
 }

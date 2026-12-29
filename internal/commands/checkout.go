@@ -29,6 +29,11 @@ unchanged. Files with local modifications are skipped unless --force is set.
 `,
 	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		unlock, err := lockProject()
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		proj, err := project.Load()
 		if err != nil {
 			return fmt.Errorf("error loading project config: %w", err)
