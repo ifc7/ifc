@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -56,8 +57,6 @@ func collectChanges(root *wcmodel.DocumentChanges, before, after map[string]any)
 type walker struct {
 	before, after map[string]any
 	out           []contract.Change
-	// beforeDirs and afterDirs cache directions() of each document.
-	beforeDirs, afterDirs map[string]direction
 }
 
 // walk visits v, a what-changed node at pointer ptr. object names the
@@ -174,12 +173,7 @@ func (w *walker) add(c *wcmodel.Change, ptr, object string) {
 			return
 		}
 	}
-	ch := changes.New(kind, pointer, c.Breaking, message(c, action))
-	if ch.Breaking && object == "schema" && c.Property == "required" && w.safeRequired(doc, pointer, action) {
-		ch.Breaking = false
-		ch.Level = contract.ChangeLevelWarn
-	}
-	w.append(ch, doc)
+	w.append(changes.New(kind, pointer, c.Breaking, message(c, action)), doc)
 }
 
 // append adds ch, exempting a breaking change in an unstable operation.
@@ -192,30 +186,6 @@ func (w *walker) append(ch contract.Change, doc map[string]any) {
 		}
 	}
 	w.out = append(w.out, ch)
-}
-
-// safeRequired reports whether a required entry added to or removed from
-// the schema at pointer cannot break clients: added where the client only
-// reads the schema, or removed where it only sends it.
-func (w *walker) safeRequired(doc map[string]any, pointer, action string) bool {
-	if doc == nil {
-		return false
-	}
-	cache := &w.afterDirs
-	if action == changes.ActionRemoved {
-		cache = &w.beforeDirs
-	}
-	if *cache == nil {
-		*cache = directions(doc)
-	}
-	dirs := *cache
-	switch pointerDirection(doc, dirs, pointer) {
-	case dirResponse:
-		return action == changes.ActionAdded
-	case dirRequest:
-		return action == changes.ActionRemoved
-	}
-	return false
 }
 
 type namedParam struct {
@@ -364,4 +334,28 @@ func firstNonEmpty(ss ...string) string {
 		}
 	}
 	return ""
+}
+
+// lookup returns the value at a JSON Pointer in doc, or nil.
+func lookup(doc map[string]any, pointer string) any {
+	var cur any = doc
+	if pointer == "" || pointer == "/" {
+		return cur
+	}
+	for _, tok := range strings.Split(strings.TrimPrefix(pointer, "/"), "/") {
+		tok = unescape(tok)
+		switch n := cur.(type) {
+		case map[string]any:
+			cur = n[tok]
+		case []any:
+			i, err := strconv.Atoi(tok)
+			if err != nil || i < 0 || i >= len(n) {
+				return nil
+			}
+			cur = n[i]
+		default:
+			return nil
+		}
+	}
+	return cur
 }

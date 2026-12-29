@@ -210,7 +210,7 @@ func TestPlugin_CompareRequiredByDirection(t *testing.T) {
 		"Owner: {type: object, required: [id]}", "Owner: {type: object, required: [id, email]}", // response via Pet: added
 		"NewPet: {type: object, required: [name, nick]}", "NewPet: {type: object, required: [name, kind]}", // request: removed nick, added kind
 		"Shared: {type: object, required: [a]}", "Shared: {type: object, required: []}", // both: removed
-		"Event: {type: object, required: [id]}", "Event: {type: object, required: [id, at]}", // callback: added
+		"Event: {type: object, required: [id]}", "Event: {type: object, required: [id, at]}", // callback: added, sent by the server
 		"Unused: {type: object, required: [id]}", "Unused: {type: object, required: [id, x]}", // no operation: added
 	).Replace(dirBefore)
 	got := compareYAML(t, dirBefore, after)
@@ -224,7 +224,7 @@ func TestPlugin_CompareRequiredByDirection(t *testing.T) {
 		{"/components/schemas/NewPet/required/nick", false},
 		{"/components/schemas/NewPet/required/kind", true},
 		{"/components/schemas/Shared/required/a", true},
-		{"/components/schemas/Event/required/at", true},
+		{"/components/schemas/Event/required/at", false},
 		{"/components/schemas/Unused/required/x", true},
 	} {
 		cs := got[want.pointer]
@@ -239,6 +239,45 @@ func TestPlugin_CompareRequiredByDirection(t *testing.T) {
 		}
 		if c.Breaking != want.breaking || c.Level != wantLevel {
 			t.Errorf("%s: breaking=%v level=%s, want %v %s", want.pointer, c.Breaking, c.Level, want.breaking, wantLevel)
+		}
+	}
+}
+
+// Enum values also depend on direction: a client may not know a value that is
+// new in a response, and a server may refuse a value removed from a request.
+func TestPlugin_CompareEnumByDirection(t *testing.T) {
+	t.Parallel()
+	const before = `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/In'}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Out'}
+components:
+  schemas:
+    In: {type: string, enum: [a, b]}
+    Out: {type: string, enum: [a, b]}
+`
+	got := compareYAML(t, before, strings.ReplaceAll(before, "enum: [a, b]", "enum: [a, c]"))
+	for pointer, want := range map[string]map[string]bool{
+		"/components/schemas/In/enum":  {"schema.enum.added": false, "schema.enum.removed": true},
+		"/components/schemas/Out/enum": {"schema.enum.added": true, "schema.enum.removed": false},
+	} {
+		kinds := map[string]bool{}
+		for _, c := range got[pointer] {
+			kinds[c.Kind] = c.Breaking
+		}
+		if !reflect.DeepEqual(kinds, want) {
+			t.Errorf("%s: breaking by kind = %v, want %v", pointer, kinds, want)
 		}
 	}
 }
@@ -303,4 +342,28 @@ components:
 			t.Errorf("operation: got %v, want %v", m, want)
 		}
 	})
+}
+
+func TestPlugin_CompareParameterListRefs(t *testing.T) {
+	t.Parallel()
+	const head = `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /owners:
+    get:
+      parameters:
+        - {name: id, in: query, required: true, schema: {type: integer}}
+      responses: {"200": {description: ok}}
+  /pets:
+    get:
+`
+	const tail = `      responses: {"200": {description: ok}}
+`
+	const params = `      parameters:
+        - $ref: '#/paths/~1owners/get/parameters/0'
+`
+	got := compareYAML(t, head+tail, head+params+tail)["/paths/~1pets/get/parameters"]
+	if len(got) != 1 || got[0].Message != `added parameters "id"` || !got[0].Breaking {
+		t.Errorf("got %+v, want one breaking change that names id", got)
+	}
 }
