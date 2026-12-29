@@ -20,7 +20,20 @@ var (
 	ErrPathRequired  = fmt.Errorf("path is required for owned interfaces")
 	ErrNameRequired  = fmt.Errorf("name is required for owned interfaces")
 	ErrNameNotFound  = fmt.Errorf("name not found")
+
+	// ErrUnchanged means that the project already is as requested. Nothing was
+	// changed, and the error text says what is already there.
+	ErrUnchanged = fmt.Errorf("already up to date")
 )
+
+// entryError describes the ifc.yaml entry behind err, such as ErrNameExists.
+type entryError struct {
+	msg string
+	err error
+}
+
+func (e *entryError) Error() string { return e.msg }
+func (e *entryError) Unwrap() error { return e.err }
 
 // Config represents a project configuration file
 // This file holds references to interfaces that are tracked by the project.
@@ -86,8 +99,8 @@ func (c *Config) Write(path string) error {
 
 // addUsedInterface adds a reference to a remote interface to the project configuration
 func (c *Config) addUsedInterface(ref string) error {
-	if exists, _ := c.refExists(ref); exists {
-		return ErrRefExists
+	if err := c.checkUsed(ref); err != nil {
+		return err
 	}
 	updatedUse := append(c.Use, Used{Ref: ref})
 	// sort by reference
@@ -116,16 +129,54 @@ func (c *Config) rmUsedInterface(ref string) error {
 	return nil
 }
 
+// checkUsed returns ErrUnchanged if ref is already in the use list, ErrRefExists
+// if the project owns it, and nil if ref is new.
+func (c *Config) checkUsed(ref string) error {
+	exists, owned := c.refExists(ref)
+	if !exists {
+		return nil
+	}
+	if parsed, ok := parsePathRef(ref); ok {
+		ref = parsed.canonical()
+	}
+	if !owned {
+		return &entryError{msg: ref + " is already used", err: ErrUnchanged}
+	}
+	for _, o := range c.Own {
+		if refsEquivalent(o.Ref, ref) {
+			return &entryError{msg: fmt.Sprintf("%s is owned by this project as %q", ref, o.Name), err: ErrRefExists}
+		}
+	}
+	return ErrRefExists
+}
+
+// checkOwned returns ErrUnchanged if name already stands for the file at path,
+// ErrNameExists or ErrPathExists if only one of them is taken, and nil if both are new.
+func (c *Config) checkOwned(name, path string) error {
+	for _, o := range c.Own {
+		if o.Name != name {
+			continue
+		}
+		if samePath(o.Path, path) {
+			return &entryError{msg: fmt.Sprintf("%s is already added as %q", o.Path, name), err: ErrUnchanged}
+		}
+		return &entryError{msg: fmt.Sprintf("name %q is already used for %s", name, o.Path), err: ErrNameExists}
+	}
+	for _, o := range c.Own {
+		if samePath(o.Path, path) {
+			return &entryError{msg: fmt.Sprintf("%s is already added as %q", o.Path, o.Name), err: ErrPathExists}
+		}
+	}
+	return nil
+}
+
 // addOwnedInterface adds a reference to a local interface to the project configuration
 func (c *Config) addOwnedInterface(name string, path string, ref string) error {
 	if refExists, _ := c.refExists(ref); refExists {
 		return ErrRefExists
 	}
-	if nameExists := c.nameExists(name); nameExists {
-		return ErrNameExists
-	}
-	if pathExists := c.pathExists(path); pathExists {
-		return ErrPathExists
+	if err := c.checkOwned(name, path); err != nil {
+		return err
 	}
 	if path == "" {
 		return ErrPathRequired

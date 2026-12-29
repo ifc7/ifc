@@ -1,11 +1,13 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
 
 	"github.com/ifc7/ifc/internal/project"
+	"github.com/ifc7/ifc/internal/ui"
 )
 
 var useCmd = &cobra.Command{
@@ -19,6 +21,8 @@ Arguments:
 
 Resolves the ref against the hub (requires login). Run ifc fetch to pull
 metadata into .ifc/manifest.json.
+
+Using the same ref again changes nothing and exits 0.
 `,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -34,6 +38,10 @@ metadata into .ifc/manifest.json.
 		err = proj.Use(cmd.Context(), project.UseParams{
 			Ref: args[0],
 		})
+		if errors.Is(err, project.ErrUnchanged) {
+			ui.Finfoln(cmd.ErrOrStderr(), "%v", err)
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("error using remote interfaces: %w", err)
 		}

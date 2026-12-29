@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -230,12 +231,32 @@ func TestProject_Use(t *testing.T) {
 			useParams: UseParams{
 				Ref: "ifc7.dev/i/interface7/rest-api",
 			},
-			expErr: ErrRefExists,
+			expErr: ErrUnchanged,
 			setupMock: func(mock *client.MockClientWithResponsesIfc) {
 				mock.EXPECT().
 					GetInterfaceByCanonicalPathWithResponse(gomock.Any(), gomock.Eq("ifc7.dev"), gomock.Eq("interface7"), gomock.Eq("rest-api")).
 					Return(&client.CanonicalInterfaceMeta{Id: "interface_01kn3ma93qe59r0p8kw6821y2n"}, http.StatusOK, nil).
 					AnyTimes()
+			},
+		},
+		"already using, given as interface ID": {
+			config: Config{
+				Use: []Used{{Ref: "ifc7.dev/i/interface7/rest-api"}},
+			},
+			useParams: UseParams{
+				Ref: "interface_01kn3ma93qe59r0p8kw6821y2n",
+			},
+			expErr: ErrUnchanged,
+			setupMock: func(mock *client.MockClientWithResponsesIfc) {
+				mock.EXPECT().
+					GetInterfaceWithResponse(gomock.Any(), gomock.Eq("interface_01kn3ma93qe59r0p8kw6821y2n")).
+					Return(&client.GetInterfaceResponse{
+						HTTPResponse: &http.Response{StatusCode: http.StatusOK},
+						JSON200: &client.Interface{
+							Id:           "interface_01kn3ma93qe59r0p8kw6821y2n",
+							CanonicalUrl: "/i/interface7/rest-api",
+						},
+					}, nil)
 			},
 		},
 	} {
@@ -450,7 +471,7 @@ func TestProject_Add(t *testing.T) {
 			Name: "taken",
 			Path: newPath,
 		})
-		if err != ErrNameExists {
+		if !errors.Is(err, ErrNameExists) {
 			t.Fatalf("expected ErrNameExists, got %v", err)
 		}
 		if promptCalled {

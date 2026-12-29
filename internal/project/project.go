@@ -211,8 +211,13 @@ type UseParams struct {
 	Ref string
 }
 
-// Use adds a remote interface reference to the project's "use" list
+// Use adds a remote interface reference to the project's "use" list. It returns
+// ErrUnchanged if the reference is already there.
 func (p *Project) Use(ctx context.Context, params UseParams) error {
+	// A known ref needs no hub.
+	if err := p.config.checkUsed(params.Ref); err != nil {
+		return err
+	}
 	resolved, err := p.resolveRef(ctx, params.Ref)
 	if err != nil {
 		return fmt.Errorf("error resolving ref %s: %w", params.Ref, err)
@@ -234,14 +239,12 @@ type AddParams struct {
 
 // Add adds a local interface to the project's "own" list in (ifc.yaml).
 // If the file at Path does not exist, the user is asked to create it
-// (including any missing parent directories).
+// (including any missing parent directories). It returns ErrUnchanged if Name
+// already stands for the file at Path.
 func (p *Project) Add(ctx context.Context, params AddParams) error {
 	// Reject name/path conflicts before creating a new file on disk.
-	if params.Name != "" && p.config.nameExists(params.Name) {
-		return ErrNameExists
-	}
-	if params.Path != "" && p.config.pathExists(params.Path) {
-		return ErrPathExists
+	if err := p.config.checkOwned(params.Name, params.Path); err != nil && !errors.Is(err, ErrUnchanged) {
+		return err
 	}
 	if err := p.ensureOwnedFile(ctx, params); err != nil {
 		return err
