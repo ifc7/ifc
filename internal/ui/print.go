@@ -11,37 +11,20 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Successln prints a success message with a green checkmark.
-func Successln(format string, args ...any) {
-	Fsuccessln(os.Stdout, format, args...)
-}
+// The printers below take the stream to write to and have no default: messages go to
+// stderr, and stdout carries only a command's result.
 
-// Fsuccessln is Successln writing to w.
+// Fsuccessln prints a success message with a green checkmark to w.
 func Fsuccessln(w io.Writer, format string, args ...any) {
 	fprintln(w, Success, OKMark(w), format, args...)
 }
 
-// Errorln prints an error message with a red cross (to stdout).
-func Errorln(format string, args ...any) {
-	fprintln(os.Stdout, Error, FailMark(os.Stdout), format, args...)
-}
-
-// Warnln prints a warning message.
-func Warnln(format string, args ...any) {
-	Fwarnln(os.Stdout, format, args...)
-}
-
-// Fwarnln is Warnln writing to w.
+// Fwarnln prints a warning message to w.
 func Fwarnln(w io.Writer, format string, args ...any) {
 	fprintln(w, Warning, glyph(w, "!", "[warn]"), format, args...)
 }
 
-// Infoln prints a muted informational message.
-func Infoln(format string, args ...any) {
-	Finfoln(os.Stdout, format, args...)
-}
-
-// Finfoln is Infoln writing to w.
+// Finfoln prints a muted informational message to w.
 func Finfoln(w io.Writer, format string, args ...any) {
 	fprintln(w, Muted, glyph(w, "·", "[info]"), format, args...)
 }
@@ -51,12 +34,7 @@ func fprintln(w io.Writer, style lipgloss.Style, icon, format string, args ...an
 	_, _ = fmt.Fprintln(w, renderTo(w, style, icon)+" "+msg)
 }
 
-// PrintMessages styles a batch of command result lines by content heuristics.
-func PrintMessages(messages []string) {
-	FprintMessages(os.Stdout, messages)
-}
-
-// FprintMessages is PrintMessages writing to w.
+// FprintMessages prints a batch of messages to w, styled by content heuristics.
 func FprintMessages(w io.Writer, messages []string) {
 	for _, message := range messages {
 		switch {

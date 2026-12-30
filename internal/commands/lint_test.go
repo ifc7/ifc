@@ -397,3 +397,18 @@ func TestLintFlagValidation(t *testing.T) {
 		}
 	}
 }
+
+// The report stays on stdout; the error line after it is a message.
+func TestLintErrorsGoToStderr(t *testing.T) {
+	colorEnv(t)
+	terminalFor(t, "stdout") // the stderr line must follow stderr, which gets no color
+	t.Chdir(t.TempDir())
+	stdout, stderr, err := runIfc(t, "lint", "missing.yaml")
+	wantExit(t, err, ExitFailure)
+	if !strings.Contains(stdout, "error:") || strings.Count(stdout, "open missing.yaml") != 1 {
+		t.Errorf("stdout = %q, want only the report", stdout)
+	}
+	if !strings.HasPrefix(stderr, "missing.yaml: ") {
+		t.Errorf("stderr = %q, want the uncolored error line", stderr)
+	}
+}

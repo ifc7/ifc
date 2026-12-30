@@ -29,7 +29,7 @@ URL to open and complete authentication.
 		if err != nil {
 			return fmt.Errorf("failed to login: %w", err)
 		}
-		ui.Successln("Logged in successfully.")
+		ui.Fsuccessln(cmd.ErrOrStderr(), "Logged in successfully.")
 		return nil
 	},
 }

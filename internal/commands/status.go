@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ifc7/ifc/internal/project"
+	"github.com/ifc7/ifc/internal/ui"
 )
 
 var statusCmd = &cobra.Command{
@@ -29,7 +30,16 @@ Local only; does not contact the hub. Does not take arguments.
 		if err != nil {
 			return fmt.Errorf("error checking interface status: %w", err)
 		}
-		fmt.Print(project.FormatStatusReport(statuses))
+		if len(statuses) == 0 {
+			ui.Finfoln(cmd.ErrOrStderr(), "No owned interfaces tracked in ifc.yaml.")
+			return nil
+		}
+		out := cmd.OutOrStdout()
+		if ui.IsTerminal(out) {
+			// The title is decoration; a pipe or a file gets only the report.
+			_, _ = fmt.Fprint(out, ui.ScreenTitleTo(out, "Owned interface status"))
+		}
+		_, _ = fmt.Fprint(out, project.FormatStatusReport(statuses))
 		return nil
 	},
 }

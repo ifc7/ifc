@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -99,13 +100,12 @@ func (s *CredentialsService) Login(ctx context.Context) error {
 		return fmt.Errorf("no verification uri present")
 	}
 
-	fmt.Println()
-	fmt.Println(ui.ScreenTitle("Login"))
-	fmt.Println(ui.Section("Open this URL in your browser:"))
-	fmt.Println(ui.Apply(ui.Primary, *codes.VerificationUriComplete))
-	fmt.Println()
-	fmt.Println(ui.Field("Code", ui.Apply(ui.Emphasis, codes.UserCode)))
-	fmt.Println()
+	w := os.Stderr // for a person to act on; stdout is for results
+	_, _ = fmt.Fprintf(w, "\n%s\n%s\n%s\n\n%s %s\n\n",
+		ui.ScreenTitleTo(w, "Login"),
+		ui.ApplyTo(w, ui.Label, "Open this URL in your browser:"),
+		ui.ApplyTo(w, ui.Primary, *codes.VerificationUriComplete),
+		ui.ApplyTo(w, ui.Label, "Code:"), ui.ApplyTo(w, ui.Emphasis, codes.UserCode))
 
 	stopSpinner := ui.StartSpinner("Waiting for authorization...")
 	tokens, err := s.pollForTokens(ctx, codes.DeviceCode, codes.Interval)

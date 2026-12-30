@@ -182,7 +182,8 @@ func TestColor_ASCIIWhenPiped(t *testing.T) {
 			if gotUnicode != tc.wantUnicode {
 				t.Fatalf("unicode divider = %v, want %v:\n%s", gotUnicode, tc.wantUnicode, stdout)
 			}
-			if !tc.wantUnicode && !strings.Contains(stdout, "----") {
+			// Only a terminal gets the title and its divider.
+			if tc.terminal && !tc.wantUnicode && !strings.Contains(stdout, "----") {
 				t.Fatalf("no ASCII divider:\n%s", stdout)
 			}
 			if !tc.wantUnicode {

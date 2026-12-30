@@ -247,6 +247,7 @@ ifc push --non-interactive --json > result.json
 - `.ifc/` can stay gitignored: a missing manifest is treated as empty.
 - `ifc push --json` prints one report to stdout, even on failure, listing each owned interface with `status` `pushed`, `up_to_date`, `skipped`, `failed` or `not_attempted`. Messages go to stderr. It exits 0 only if every interface that was not skipped was pushed or up to date.
 - For GitHub Actions, `ifc7/ifc-action` installs `ifc` from the release archives.
+- stdout carries only a command's result, such as a report, a diff or JSON. Messages, warnings, errors and prompts go to stderr, so `ifc status > status.txt` saves the table and nothing else.
 
 ### Environment variables
 

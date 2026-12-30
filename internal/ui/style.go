@@ -156,20 +156,24 @@ func Apply(style lipgloss.Style, s string) string {
 	return render(style, s)
 }
 
-// Wordmark returns a short branded mark for headers.
-func Wordmark() string {
-	return render(Title, "ifc")
-}
-
 // ScreenTitle renders "ifc · <title>" with a divider, for TUI screens.
 func ScreenTitle(title string) string {
-	head := Wordmark() + render(Muted, glyph(os.Stdout, "  ·  ", "  -  ")) + render(Emphasis, title)
-	return head + "\n" + Divider() + "\n"
+	return ScreenTitleTo(os.Stdout, title)
+}
+
+// ScreenTitleTo is ScreenTitle styled for w.
+func ScreenTitleTo(w io.Writer, title string) string {
+	head := renderTo(w, Title, "ifc") + renderTo(w, Muted, glyph(w, "  ·  ", "  -  ")) + renderTo(w, Emphasis, title)
+	return head + "\n" + dividerTo(w) + "\n"
 }
 
 // Divider is a faint horizontal rule.
 func Divider() string {
-	return render(Muted, glyph(os.Stdout, "────────────────────────", "------------------------"))
+	return dividerTo(os.Stdout)
+}
+
+func dividerTo(w io.Writer) string {
+	return renderTo(w, Muted, glyph(w, "────────────────────────", "------------------------"))
 }
 
 // Section renders a section heading inside a TUI step.

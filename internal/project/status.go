@@ -141,9 +141,6 @@ func (p *Project) localManifestKeyForOwned(own Owned) (string, bool) {
 
 // FormatStatusReport renders a human-readable status report.
 func FormatStatusReport(statuses []InterfaceStatus) string {
-	if len(statuses) == 0 {
-		return "No owned interfaces tracked in ifc.yaml.\n"
-	}
 	nameWidth, slugWidth := 4, 4 // "name", "slug"
 	for _, st := range statuses {
 		if len(st.Name) > nameWidth {
@@ -158,7 +155,6 @@ func FormatStatusReport(statuses []InterfaceStatus) string {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprint(&b, ui.ScreenTitle("Owned interface status"))
 	header := fmt.Sprintf("  %-10s %-*s %-*s %s", "status", nameWidth, "name", slugWidth, "slug", "path")
 	fmt.Fprintln(&b, ui.KeyHints(header))
 	counts := map[InterfaceStatusKind]int{}

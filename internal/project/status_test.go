@@ -148,13 +148,6 @@ func TestProject_Status(t *testing.T) {
 	}
 }
 
-func TestFormatStatusReport_empty(t *testing.T) {
-	got := FormatStatusReport(nil)
-	if got != "No owned interfaces tracked in ifc.yaml.\n" {
-		t.Fatalf("unexpected report: %q", got)
-	}
-}
-
 func TestFormatStatusReport_includesSlugColumn(t *testing.T) {
 	got := FormatStatusReport([]InterfaceStatus{
 		{Name: "Petstore API", Slug: "petstore", Path: "api.yaml", Kind: StatusClean},
