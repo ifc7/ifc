@@ -51,7 +51,7 @@ go install github.com/ifc7/ifc/cmd/ifc@latest
 
 Or from a checkout, `make install` builds `bin/ifc` (with version information) and copies it to `$GOPATH/bin`.
 
-Check the installed version with `ifc --version`.
+Check the installed version with `ifc version` or `ifc --version`.
 
 ### Shell completion
 
@@ -146,6 +146,12 @@ Run `ifc <command> --help` for the full description of any command.
 | `ifc compare <before> <after>` | Run the default change detector and print whether the change is breaking. Both must be the same type (OpenAPI or JSON Schema). `-v` prints the raw change report. Breaking changes do not fail the command. |
 | `ifc generate <name\|path>` | Generate a Go SDK from an OpenAPI specification. See [Code generation](#code-generation). |
 | `ifc collection validate <file>` | Validate a collection offline. See [Collections](#collections). |
+
+### Other
+
+| Command | What it does |
+| --- | --- |
+| `ifc version [--json]` | Print the version, the same line as `ifc --version`. `--json` prints an object with the version, commit hash and build time. |
 
 Every `<name>` argument is an owned interface name from `ifc.yaml`; `lint`, `compare`, `generate` and `collection validate` also accept file paths.
 
