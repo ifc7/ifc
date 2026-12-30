@@ -39,7 +39,7 @@ Requires login or IFC_TOKEN. Does not take arguments.
 		if err != nil {
 			return fmt.Errorf("error fetching interfaces: %w", err)
 		}
-		err = proj.Write()
+		err = saveProject(proj)
 		if err != nil {
 			return fmt.Errorf("error writing project changes: %w", err)
 		}

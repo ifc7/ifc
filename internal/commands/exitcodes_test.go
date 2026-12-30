@@ -39,6 +39,7 @@ func TestExitStatusValues(t *testing.T) {
 		{"ExitAuth", ExitAuth, 4},
 		{"ExitUnavailable", ExitUnavailable, 5},
 		{"ExitInternal", ExitInternal, 6},
+		{"ExitInterrupted", ExitInterrupted, 130},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s = %d, want %d", tt.name, tt.got, tt.want)
@@ -179,7 +180,7 @@ func runExit(t *testing.T, args ...string) (code int, stderr string) {
 		os.Stdout, os.Stderr = origOut, origErr
 	}()
 	rootCmd.SetArgs(args)
-	code = execute(rootCmd, errFile)
+	code = execute(t.Context(), rootCmd, errFile)
 	return code, readCapture(t, errFile)
 }
 
@@ -218,6 +219,19 @@ func TestExitStatusEndToEnd(t *testing.T) {
 		code, stderr := runExit(t, "lint", "--fail-on", "fatal")
 		wantStatus(t, code, stderr, ExitUsage, "Run 'ifc lint --help' for usage.")
 	})
+	for _, args := range [][]string{{"--timeout", "-5s"}, {"--retries", "11"}} {
+		t.Run("invalid "+args[0], func(t *testing.T) {
+			code, stderr := runExit(t, append([]string{"status"}, args...)...)
+			wantStatus(t, code, stderr, ExitUsage, "invalid "+args[0], "Run 'ifc status --help' for usage.")
+		})
+	}
+	for _, env := range []string{internal.EnvTimeout, internal.EnvRetries} {
+		t.Run("invalid "+env, func(t *testing.T) {
+			t.Setenv(env, "soon")
+			code, stderr := runExit(t, "status")
+			wantStatus(t, code, stderr, ExitUsage, "invalid "+env)
+		})
+	}
 	t.Run("not a project", func(t *testing.T) {
 		t.Chdir(t.TempDir())
 		code, stderr := runExit(t, "status")

@@ -52,7 +52,7 @@ Does not push to the hub; run ifc push afterward. Does not take arguments.
 		if err != nil {
 			return err
 		}
-		err = proj.Write()
+		err = saveProject(proj)
 		if err != nil {
 			return fmt.Errorf("error writing project changes: %w", err)
 		}
