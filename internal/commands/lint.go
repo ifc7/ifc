@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ifc7/ifc/internal/httpx"
 	"github.com/ifc7/ifc/internal/project"
 	"github.com/ifc7/ifc/internal/ui"
 	"github.com/ifc7/ifc/pkg/governance/check"
@@ -91,10 +91,7 @@ func runLint(cmd *cobra.Command, args []string) error {
 		return &UsageError{Err: err}
 	}
 	out := cmd.OutOrStdout()
-	messages := out
-	if f.asJSON {
-		messages = cmd.ErrOrStderr()
-	}
+	messages := cmd.ErrOrStderr()
 
 	reports, runErr := checkAll(cmd, args, opts)
 	passed := runErr == nil
@@ -128,7 +125,7 @@ func runLint(cmd *cobra.Command, args []string) error {
 	var errs []error
 	for _, r := range reports {
 		if r.Error != "" {
-			_, _ = fmt.Fprintln(messages, ui.Apply(ui.Error, fmt.Sprintf("%s: %s", r.Path, r.Error)))
+			_, _ = fmt.Fprintln(messages, ui.ApplyTo(messages, ui.Error, fmt.Sprintf("%s: %s", r.Path, r.Error)))
 			failed = append(failed, r.Path)
 			errs = append(errs, r.Err())
 		}
@@ -173,7 +170,7 @@ func checkAll(cmd *cobra.Command, args []string, opts project.CheckOptions) ([]*
 	local := check.Policy{}
 	source := project.PolicyDefault
 	if opts.Ruleset != "" {
-		if local, err = project.LocalRuleset(ctx, opts.Ruleset, http.DefaultClient); err != nil {
+		if local, err = project.LocalRuleset(ctx, opts.Ruleset, httpx.NewClient()); err != nil {
 			return nil, err
 		}
 		source = project.PolicyLocal

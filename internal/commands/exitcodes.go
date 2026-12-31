@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -40,6 +41,8 @@ const (
 	ExitInternal = 6
 	// ExitPartial means the command completed with one or more interfaces skipped.
 	ExitPartial = 7
+	// ExitInterrupted means Ctrl-C or SIGTERM stopped the command: 128 + SIGINT, as shells report it.
+	ExitInterrupted = 130
 )
 
 // exitStatus documents one exit status.
@@ -60,6 +63,7 @@ var exitStatuses = []exitStatus{
 	{ExitUnavailable, "Hub unavailable", "Connection failure, timeout, HTTP 429 or 5xx"},
 	{ExitInternal, "Internal error", "A crash, which is a bug in ifc"},
 	{ExitPartial, "Partial completion", "Push skipped one or more interfaces"},
+	{ExitInterrupted, "Interrupted", "Ctrl-C or SIGTERM stopped the command"},
 }
 
 // exitStatusStability is the compatibility promise for the table.
@@ -325,17 +329,19 @@ func verboseRequested(cmd *cobra.Command) bool {
 	return cmd.Flags().Lookup("verbose").Value.String() == "true"
 }
 
-// execute runs root, prints any error to stderr and returns the exit status.
-// A panic in the command's goroutine is reported as an internal error.
-func execute(root *cobra.Command, stderr io.Writer) int {
+// execute runs root with ctx, prints any error to stderr and returns the exit
+// status. A panic in the command's goroutine is reported as an internal error,
+// and a command stopped because ctx was canceled (Ctrl-C) as interrupted.
+func execute(ctx context.Context, root *cobra.Command, stderr io.Writer) int {
 	prepareCommands(root)
 	runningCmd = nil
 	var cmd *cobra.Command
 	err := func() (err error) {
 		defer crash.Recover(&err)
-		cmd, err = root.ExecuteC()
+		cmd, err = root.ExecuteContextC(ctx)
 		return err
 	}()
+	err = interruptedError(ctx, err)
 	if cmd == nil {
 		cmd = runningCmd
 	}

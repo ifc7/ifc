@@ -16,7 +16,7 @@ import (
 func PromptCreateMissingFile(ctx context.Context, path, name string) error {
 	_ = ctx
 	model := newCreateMissingFileModel(path, name)
-	program := tea.NewProgram(model)
+	program := tea.NewProgram(model, tea.WithOutput(promptOutput()))
 	finalModel, err := program.Run()
 	if err != nil {
 		return fmt.Errorf("failed to start TUI: %w", err)

@@ -151,6 +151,8 @@ Every `<name>` argument is an owned interface name from `ifc.yaml`; `lint`, `com
 
 The global `--non-interactive` flag makes any command fail instead of prompting.
 
+Two more global flags control the network: `--timeout <duration>` stops the whole command after that long, such as `90s` or `5m` (default: no limit), and `--retries <n>` sets how many times a failed read from the hub is retried, from 0 to 10 (default 3).
+
 ---
 
 # Code generation
@@ -247,6 +249,7 @@ ifc push --non-interactive --json > result.json
 - `.ifc/` can stay gitignored: a missing manifest is treated as empty.
 - `ifc push --json` prints one report to stdout, even on failure, listing each owned interface with `status` `pushed`, `up_to_date`, `skipped`, `failed` or `not_attempted`. Messages go to stderr. It exits 0 only if every interface was pushed or up to date; it exits 7 if any interface was skipped unless `--allow-skipped` is set.
 - For GitHub Actions, `ifc7/ifc-action` installs `ifc` from the release archives.
+- stdout carries only a command's result, such as a report, a diff or JSON. Messages, warnings, errors and prompts go to stderr, so `ifc status > status.txt` saves the table and nothing else.
 
 ### Environment variables
 
@@ -254,6 +257,7 @@ ifc push --non-interactive --json > result.json
 | --- | --- |
 | `IFC_TOKEN` | Access token used for every hub request, in place of the stored login. |
 | `IFC_HUB_URL` | Hub base URL (default `https://ifc7.dev`; the API is at `<IFC_HUB_URL>/api/v0/`). Refs in `ifc.yaml` keep their canonical host. |
+| `IFC_TIMEOUT` / `IFC_RETRIES` | Same as `--timeout` / `--retries`; the flag wins. |
 | `CI` | `true` or `1` turns on `--non-interactive`. |
 | `NO_COLOR` / `CLICOLOR_FORCE=1` | Turn colored output off / force it on. |
 
@@ -271,6 +275,7 @@ Every command exits with one of these codes, so a pipeline can tell "retry later
 | 5 | Hub unavailable | Connection failure, timeout, HTTP 429 or 5xx |
 | 6 | Internal error | A crash, which is a bug in ifc |
 | 7 | Partial completion | Push skipped one or more interfaces |
+| 130 | Interrupted | Ctrl-C or SIGTERM stopped the command |
 
 These codes are stable: a code keeps its meaning in later releases. New codes may be added, so treat any non-zero code you do not recognize as a failure.
 

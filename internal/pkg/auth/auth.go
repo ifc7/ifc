@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/ifc7/ifc/internal"
+	"github.com/ifc7/ifc/internal/httpx"
 	"github.com/ifc7/ifc/internal/pkg/httperr"
 	"github.com/ifc7/ifc/internal/ui"
 )
@@ -65,7 +67,7 @@ func NewCredentialsService(opts ...CredentialsServiceOptions) (*CredentialsServi
 		client.credentialStore = store
 	}
 	var clientOpts []ClientOption
-	clientOpts = append(clientOpts, WithRequestEditorFn(client.clientHeaderEditor()))
+	clientOpts = append(clientOpts, WithHTTPClient(httpx.NewClient()), WithRequestEditorFn(client.clientHeaderEditor()))
 	clientWithResponses, err := NewClientWithResponses(client.deviceFlowHost, clientOpts...)
 	if err != nil {
 		return nil, err
@@ -99,13 +101,12 @@ func (s *CredentialsService) Login(ctx context.Context) error {
 		return fmt.Errorf("no verification uri present")
 	}
 
-	fmt.Println()
-	fmt.Println(ui.ScreenTitle("Login"))
-	fmt.Println(ui.Section("Open this URL in your browser:"))
-	fmt.Println(ui.Apply(ui.Primary, *codes.VerificationUriComplete))
-	fmt.Println()
-	fmt.Println(ui.Field("Code", ui.Apply(ui.Emphasis, codes.UserCode)))
-	fmt.Println()
+	w := os.Stderr // for a person to act on; stdout is for results
+	_, _ = fmt.Fprintf(w, "\n%s\n%s\n%s\n\n%s %s\n\n",
+		ui.ScreenTitleTo(w, "Login"),
+		ui.ApplyTo(w, ui.Label, "Open this URL in your browser:"),
+		ui.ApplyTo(w, ui.Primary, *codes.VerificationUriComplete),
+		ui.ApplyTo(w, ui.Label, "Code:"), ui.ApplyTo(w, ui.Emphasis, codes.UserCode))
 
 	stopSpinner := ui.StartSpinner("Waiting for authorization...")
 	tokens, err := s.pollForTokens(ctx, codes.DeviceCode, codes.Interval)
@@ -153,7 +154,7 @@ func (s *CredentialsService) RefreshTokens(ctx context.Context) error {
 	if s.Credentials.RefreshToken == nil {
 		return fmt.Errorf("no refresh token present: %w", ErrLoginRequired)
 	}
-	refreshClient, err := NewClientWithResponses(s.cognitoHost, WithRequestEditorFn(s.clientHeaderEditor()))
+	refreshClient, err := NewClientWithResponses(s.cognitoHost, WithHTTPClient(httpx.NewClient()), WithRequestEditorFn(s.clientHeaderEditor()))
 	if err != nil {
 		return fmt.Errorf("creating refresh client: %w", err)
 	}

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -21,25 +22,29 @@ func TestPushSkippedExitsPartial(t *testing.T) {
 		"api/new.yaml": restV1,
 	})
 
-	// Non-JSON mode prints skip message to stdout and exits ExitPartial.
+	// Non-JSON mode prints the skip message to stderr and exits ExitPartial.
 	resetCommands(t, rootCmd)
 	nonJSONOut, nonJSONErr := captureFile(t, "stdout"), captureFile(t, "stderr")
 	origOut, origErr := os.Stdout, os.Stderr
 	os.Stdout, os.Stderr = nonJSONOut, nonJSONErr
 	rootCmd.SetArgs([]string{"push", "--non-interactive"})
-	code := execute(rootCmd, nonJSONErr)
+	code := execute(context.Background(), rootCmd, nonJSONErr)
 	os.Stdout, os.Stderr = origOut, origErr
 	if code != ExitPartial {
 		t.Fatalf("exit = %d, want %d; stderr:\n%s", code, ExitPartial, readCapture(t, nonJSONErr))
 	}
-	if out := readCapture(t, nonJSONOut); !strings.Contains(out, `Skipping "new-api"`) || !strings.Contains(out, "--owner") {
-		t.Fatalf("stdout missing skip message:\n%s", out)
+	if out := readCapture(t, nonJSONOut); strings.Contains(out, "Skipping") {
+		t.Errorf("skip message is on stdout:\n%s", out)
 	}
-	if out := readCapture(t, nonJSONOut); strings.Contains(out, "set owner in ifc.yaml") {
-		t.Errorf("skip message suggests an owner field in ifc.yaml: %s", out)
+	skipErr := readCapture(t, nonJSONErr)
+	if !strings.Contains(skipErr, `Skipping "new-api"`) || !strings.Contains(skipErr, "--owner") {
+		t.Fatalf("stderr missing skip message:\n%s", skipErr)
 	}
-	if stderr := readCapture(t, nonJSONErr); !strings.Contains(stderr, "1 interface skipped") {
-		t.Fatalf("stderr missing summary:\n%s", stderr)
+	if strings.Contains(skipErr, "set owner in ifc.yaml") {
+		t.Errorf("skip message suggests an owner field in ifc.yaml: %s", skipErr)
+	}
+	if !strings.Contains(skipErr, "1 interface skipped") {
+		t.Fatalf("stderr missing summary:\n%s", skipErr)
 	}
 
 	// With --json, the report is still written to stdout and exit code is ExitPartial.
@@ -48,7 +53,7 @@ func TestPushSkippedExitsPartial(t *testing.T) {
 	os.Stdout, os.Stderr = outFile, errFile
 	defer func() { os.Stdout, os.Stderr = origOut, origErr }()
 	rootCmd.SetArgs([]string{"push", "--non-interactive", "--json"})
-	code = execute(rootCmd, errFile)
+	code = execute(context.Background(), rootCmd, errFile)
 	if code != ExitPartial {
 		t.Fatalf("exit = %d, want %d; stderr:\n%s", code, ExitPartial, readCapture(t, errFile))
 	}

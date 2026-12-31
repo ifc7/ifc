@@ -183,3 +183,94 @@ func TestHubCommands_WithoutLoginSendUnauthenticatedRequests(t *testing.T) {
 		})
 	}
 }
+
+// Commands that do something, rather than report something, leave stdout empty.
+func TestMessagesGoToStderr(t *testing.T) {
+	hub := newFakeHub()
+	hub.addInterface(restID, "rest-api", restV1)
+	hub.addInterface(billingID, "billing-api", billingV1)
+	startHub(t, hub)
+	statusProject(t) // rest-api differs from the hub, billing-api does not, new-api was never pushed
+	orig := stdinIsTerminal
+	stdinIsTerminal = func() bool { return true }
+	t.Cleanup(func() { stdinIsTerminal = orig })
+	t.Setenv("CI", "")
+
+	for _, tc := range []struct {
+		edit       string // a file to change first
+		args       []string
+		wantStderr []string
+	}{
+		{args: []string{"fetch", "--owned"}},
+		{args: []string{"commit", "--non-interactive"}, wantStderr: []string{`[warn] Skipping "new-api"`}},
+		{args: []string{"push", "--non-interactive", "ifc7.dev/i/interface-7/rest-api"}, wantStderr: []string{
+			`[ok] Pushed revision for "rest-api".`,
+		}},
+		{args: []string{"push", "--non-interactive", "ifc7.dev/i/interface-7/billing-api"}, wantStderr: []string{
+			`[info] Interface "billing-api" is up to date.`,
+		}},
+		{edit: "api/v0.yaml", args: []string{"checkout", "rest-api"}, wantStderr: []string{
+			`[warn] Skipped "rest-api": local modifications`,
+		}},
+		{args: []string{"scan"}, wantStderr: []string{"No untracked interface specifications found."}},
+	} {
+		if tc.edit != "" {
+			if err := os.WriteFile(tc.edit, []byte(restV1), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stdout, stderr, err := runIfc(t, tc.args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", tc.args, err, stderr)
+		}
+		if stdout != "" {
+			t.Errorf("%v wrote messages to stdout:\n%s", tc.args, stdout)
+		}
+		for _, want := range tc.wantStderr {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("%v: stderr is missing %q:\n%s", tc.args, want, stderr)
+			}
+		}
+	}
+}
+
+// Through a pipe, status prints the table and nothing that a script must skip.
+func TestStatusStdoutIsOnlyTheReport(t *testing.T) {
+	const title = "Owned interface status"
+	for name, terminal := range map[string]bool{"pipe": false, "terminal": true} {
+		t.Run(name, func(t *testing.T) {
+			colorEnv(t)
+			t.Setenv("NO_COLOR", "1")
+			if terminal {
+				terminalFor(t, "stdout")
+			}
+			statusProject(t)
+			stdout, stderr, err := runIfc(t, "status")
+			if err != nil || stderr != "" {
+				t.Fatalf("status: %v\n%s", err, stderr)
+			}
+			if got := strings.Contains(stdout, title); got != terminal {
+				t.Errorf("title on stdout = %v, want %v:\n%s", got, terminal, stdout)
+			}
+			if !terminal && !strings.HasPrefix(stdout, "  status ") {
+				t.Errorf("stdout does not start with the column header:\n%s", stdout)
+			}
+			for _, want := range []string{"rest-api", "billing-api", "new-api", "3 owned interface(s)"} {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("stdout is missing %q:\n%s", want, stdout)
+				}
+			}
+		})
+	}
+	t.Run("no owned interfaces", func(t *testing.T) {
+		t.Setenv("NO_COLOR", "1")
+		freshCheckout(t, "use: []\n", map[string]string{})
+		stdout, stderr, err := runIfc(t, "status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stdout != "" || !strings.Contains(stderr, "No owned interfaces tracked in ifc.yaml.") {
+			t.Errorf("stdout = %q, stderr = %q, want the message on stderr only", stdout, stderr)
+		}
+	})
+}

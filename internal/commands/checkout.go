@@ -42,7 +42,7 @@ unchanged. Files with local modifications are skipped unless --force is set.
 			Targets: args,
 			Force:   checkoutForce,
 		})
-		ui.PrintMessages(messages)
+		ui.FprintMessages(cmd.ErrOrStderr(), messages)
 		if err != nil {
 			return err
 		}
