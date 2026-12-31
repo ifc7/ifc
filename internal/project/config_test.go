@@ -125,7 +125,7 @@ func TestConfig_addUsedInterface(t *testing.T) {
 				Own: []Owned{},
 			},
 			addIfc: "example.com/ifc/test",
-			expErr: ErrRefExists,
+			expErr: ErrUnchanged,
 		},
 		"ref already exists as owned": {
 			startCfg: &Config{
@@ -288,6 +288,20 @@ func TestConfig_addOwnedInterface(t *testing.T) {
 				Path: "./schemas/new.json",
 			},
 			expErr: ErrNameExists,
+		},
+		"same name and path, written in another way": {
+			startCfg: &Config{
+				Own: []Owned{{Name: "example", Path: "./schemas/example.json"}},
+			},
+			addIfc: Owned{Name: "example", Path: "schemas/../schemas/example.json"},
+			expErr: ErrUnchanged,
+		},
+		"path already exists, written in another way": {
+			startCfg: &Config{
+				Own: []Owned{{Name: "example", Path: "./schemas/example.json"}},
+			},
+			addIfc: Owned{Name: "new", Path: "schemas/example.json"},
+			expErr: ErrPathExists,
 		},
 		"path already exists": {
 			startCfg: &Config{

@@ -8,6 +8,7 @@ import (
 	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/pkg/fileio"
 	"github.com/ifc7/ifc/internal/project"
+	"github.com/ifc7/ifc/internal/ui"
 )
 
 var initCmd = &cobra.Command{
@@ -16,7 +17,7 @@ var initCmd = &cobra.Command{
 	Long: `
 Create a new IFC project by writing ifc.yaml and .ifc/manifest.json.
 
-Run once per repository. Fails if ifc.yaml already exists.
+Run once per repository. If ifc.yaml already exists, changes nothing and exits 0.
 `,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -36,7 +37,12 @@ Run once per repository. Fails if ifc.yaml already exists.
 			}
 			return nil
 		}
-		return fmt.Errorf("project is already initialized")
+		// A broken ifc.yaml is not an initialized project.
+		if _, err := project.Load(); err != nil {
+			return fmt.Errorf("error loading project config: %w", err)
+		}
+		ui.Finfoln(cmd.ErrOrStderr(), "project is already initialized")
+		return nil
 	},
 }
 

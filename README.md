@@ -126,7 +126,7 @@ Run `ifc <command> --help` for the full description of any command.
 
 | Command | What it does |
 | --- | --- |
-| `ifc init` | Create `ifc.yaml` and `.ifc/manifest.json` in the current directory. Fails if `ifc.yaml` exists. |
+| `ifc init` | Create `ifc.yaml` and `.ifc/manifest.json` in the current directory. Safe to repeat: changes nothing if `ifc.yaml` exists. |
 | `ifc login` | Authenticate with ifc7.dev through a browser device login. Works from any directory. Credentials are stored in your user config directory (`<config dir>/ifc/credentials.json`, e.g. `~/.config/ifc` on Linux, `~/Library/Application Support/ifc` on macOS). |
 | `ifc use <ref>` | Add a hub interface (`ifc7.dev/i/<owner>/<name>` or `interface_<id>`) to the `use` list. Needs a login. |
 | `ifc fetch` | Pull metadata and revisions for every `use` entry and every owned interface with a `ref` into the manifest. `--owned` fetches only owned interfaces. Needs a login or `IFC_TOKEN`. |
