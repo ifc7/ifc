@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ifc7/ifc/internal"
 	"github.com/ifc7/ifc/internal/client"
 	"github.com/ifc7/ifc/internal/project"
 	"github.com/ifc7/ifc/pkg/governance/findings"
@@ -377,6 +380,27 @@ func TestLintHubErrors(t *testing.T) {
 	stdout, _, _ = runIfc(t, "lint", "--hub", "rest-api")
 	if !strings.Contains(stdout, "HTTP 403") {
 		t.Fatalf("stdout = %s, want the 403 explained", stdout)
+	}
+}
+
+// A 200 without a JSON body, such as a proxy's login page, is the hub's fault: lint
+// reports it and does not crash or blame the ref.
+func TestLintHubUnexpectedBody(t *testing.T) {
+	govHub(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte("hello"))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv(internal.EnvHubURL, srv.URL)
+	freshCheckout(t, "own:\n  - ref: "+restID+"\n    path: api/v0.yaml\n", map[string]string{"api/v0.yaml": govAfter})
+
+	stdout, _, err := runIfc(t, "lint", "--hub", "--json")
+	wantExit(t, err, ExitFailure)
+	rep := decodeLint(t, stdout)
+	if len(rep.Interfaces) != 1 || !strings.Contains(rep.Interfaces[0].Error, "unexpected response body") ||
+		strings.Contains(rep.Interfaces[0].Error, "invalid reference") {
+		t.Fatalf("report = %+v, want the response body blamed", rep)
 	}
 }
 
