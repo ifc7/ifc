@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -151,19 +152,67 @@ func (w *walker) add(c *wcmodel.Change, ptr, object string) {
 			pointer += "/" + findings.EscapePointerToken(name)
 		}
 	}
-	ch := changes.New(changes.Kind(object, property, action), pointer, c.Breaking, message(c, action))
-	if ch.Breaking {
-		doc := w.after
-		if action == changes.ActionRemoved {
-			doc = w.before
+	doc := w.after
+	if action == changes.ActionRemoved {
+		doc = w.before
+	}
+	kind := changes.Kind(object, property, action)
+	if c.Property == "parameters" && action != changes.ActionModified && c.Original == "" && c.New == "" {
+		// libopenapi reports a whole parameter list as one change with no
+		// value: report each parameter, as it does for a partial list.
+		if params := parameterList(doc, pointer); len(params) > 0 {
+			for _, p := range params {
+				breaking := c.Breaking
+				if action == changes.ActionAdded {
+					breaking = p.required
+				}
+				named := *c
+				named.Original, named.New = p.name, p.name
+				w.append(changes.New(kind, pointer, breaking, message(&named, action)), doc)
+			}
+			return
 		}
-		if level := unstableLevel(doc, pointer); level != "" {
+	}
+	w.append(changes.New(kind, pointer, c.Breaking, message(c, action)), doc)
+}
+
+// append adds ch, exempting a breaking change in an unstable operation.
+func (w *walker) append(ch contract.Change, doc map[string]any) {
+	if ch.Breaking {
+		if level := unstableLevel(doc, ch.Pointer); level != "" {
 			ch.Breaking = false
 			ch.Level = contract.ChangeLevelWarn
 			ch.Stability = StabilityExtension + ": " + level
 		}
 	}
 	w.out = append(w.out, ch)
+}
+
+type namedParam struct {
+	name     string
+	required bool
+}
+
+// parameterList returns the parameters of the list at pointer in doc, each
+// named from its local $ref target when it has one.
+func parameterList(doc map[string]any, pointer string) []namedParam {
+	list, _ := lookup(doc, pointer).([]any)
+	out := make([]namedParam, 0, len(list))
+	for _, v := range list {
+		p, _ := v.(map[string]any)
+		if ref, ok := p["$ref"].(string); ok {
+			target, _ := lookup(doc, strings.TrimPrefix(ref, "#")).(map[string]any)
+			if target == nil {
+				out = append(out, namedParam{name: unescape(ref[strings.LastIndex(ref, "/")+1:])})
+				continue
+			}
+			p = target
+		}
+		name, _ := p["name"].(string)
+		required, _ := p["required"].(bool)
+		out = append(out, namedParam{name: name, required: required})
+	}
+	return out
 }
 
 // propertyKind is the property segment of a change kind. Keys that are
@@ -285,4 +334,28 @@ func firstNonEmpty(ss ...string) string {
 		}
 	}
 	return ""
+}
+
+// lookup returns the value at a JSON Pointer in doc, or nil.
+func lookup(doc map[string]any, pointer string) any {
+	var cur any = doc
+	if pointer == "" || pointer == "/" {
+		return cur
+	}
+	for _, tok := range strings.Split(strings.TrimPrefix(pointer, "/"), "/") {
+		tok = unescape(tok)
+		switch n := cur.(type) {
+		case map[string]any:
+			cur = n[tok]
+		case []any:
+			i, err := strconv.Atoi(tok)
+			if err != nil || i < 0 || i >= len(n) {
+				return nil
+			}
+			cur = n[i]
+		default:
+			return nil
+		}
+	}
+	return cur
 }

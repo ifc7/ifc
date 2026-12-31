@@ -173,6 +173,35 @@ func TestBreakingGateJudgesTheBaseline(t *testing.T) {
 	}
 }
 
+// A required property added to a response is not breaking, but a policy can
+// still block it.
+func TestBreakingGateCanBlockAddedResponseRequired(t *testing.T) {
+	doc := func(required string) []byte {
+		return []byte(`openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {type: object, required: [` + required + `], properties: {id: {type: string}, tag: {type: string}}}
+`)
+	}
+	p := Policy{Gates: []policy.Gate{gate("no-breaking", policy.EnforcementBlocking, func(g *policy.Gate) { g.Breaking = policy.BreakingBlock })}}
+	in := Input{Stage: policy.StagePush, Document: doc("id, tag"), Baseline: &Baseline{Document: doc("id"), Version: "1.0.0"}}
+	if res := run(t, p, in); !res.Outcome.Passed {
+		t.Fatalf("outcome = %+v, want passed by default", res.Outcome)
+	}
+	p.ChangeSettings = policy.ChangeSettings{Kinds: map[string]contract.ChangeLevel{"schema.required.added": contract.ChangeLevelError}}
+	if res := run(t, p, in); res.Outcome.Passed || res.Outcome.BreakingChanges != 1 {
+		t.Fatalf("outcome = %+v, want blocked by the policy", res.Outcome)
+	}
+}
+
 func TestRequireMajorAtRelease(t *testing.T) {
 	p := Policy{Gates: []policy.Gate{gate("semver", policy.EnforcementBlocking, func(g *policy.Gate) { g.Breaking = policy.BreakingRequireMajor })}}
 	base := &Baseline{Document: []byte(before), Version: "1.0.0"}
