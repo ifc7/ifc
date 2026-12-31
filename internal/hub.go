@@ -20,6 +20,9 @@ const (
 	// EnvRetries is how many times a failed safe hub request is tried again (default 3,
 	// 0 turns retries off). The --retries flag wins over it.
 	EnvRetries = "IFC_RETRIES"
+	// EnvDebug set to 1 or true logs every hub request to stderr. The --debug flag
+	// wins over it.
+	EnvDebug = "IFC_DEBUG"
 	// DefaultHubURL is the hub base URL used when EnvHubURL is unset.
 	DefaultHubURL = "https://" + DefaultAPIHost
 

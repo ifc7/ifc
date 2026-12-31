@@ -11,6 +11,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+// Quiet turns off messages and the spinner; the global --quiet flag sets it.
+var Quiet bool
+
 // The printers below take the stream to write to and have no default: messages go to
 // stderr, and stdout carries only a command's result.
 
@@ -30,6 +33,9 @@ func Finfoln(w io.Writer, format string, args ...any) {
 }
 
 func fprintln(w io.Writer, style lipgloss.Style, icon, format string, args ...any) {
+	if Quiet {
+		return
+	}
 	msg := fmt.Sprintf(format, args...)
 	_, _ = fmt.Fprintln(w, renderTo(w, style, icon)+" "+msg)
 }
@@ -50,7 +56,11 @@ func FprintMessages(w io.Writer, messages []string) {
 
 // StartSpinner shows an animated waiting indicator on stderr until stop is called.
 // Unless stderr is a terminal that shows unicode and color, it prints the message once.
+// With Quiet set it prints nothing.
 func StartSpinner(message string) (stop func()) {
+	if Quiet {
+		return func() {}
+	}
 	if !Unicode(os.Stderr) || !ColorFor(os.Stderr) {
 		fmt.Fprintln(os.Stderr, message)
 		return func() {}

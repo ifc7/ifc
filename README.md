@@ -143,7 +143,7 @@ Run `ifc <command> --help` for the full description of any command.
 | Command | What it does |
 | --- | --- |
 | `ifc lint [name\|path]...` | Lint specifications and print a 0-100 quality score; with no arguments, all owned interfaces. Can apply hub policy and gates; see [Governance](#governance). |
-| `ifc compare <before> <after>` | Run the default change detector and print whether the change is breaking. Both must be the same type (OpenAPI or JSON Schema). `-v` prints the raw change report. Breaking changes do not fail the command. |
+| `ifc compare <before> <after>` | Run the default change detector and print whether the change is breaking. Both must be the same type (OpenAPI or JSON Schema). `--changes` lists every change. Breaking changes do not fail the command. |
 | `ifc generate <name\|path>` | Generate a Go SDK from an OpenAPI specification. See [Code generation](#code-generation). |
 | `ifc collection validate <file>` | Validate a collection offline. See [Collections](#collections). |
 
@@ -152,6 +152,8 @@ Every `<name>` argument is an owned interface name from `ifc.yaml`; `lint`, `com
 The global `--non-interactive` flag makes any command fail instead of prompting.
 
 Two more global flags control the network: `--timeout <duration>` stops the whole command after that long, such as `90s` or `5m` (default: no limit), and `--retries <n>` sets how many times a failed read from the hub is retried, from 0 to 10 (default 3).
+
+Three global flags control how much `ifc` says on stderr; stdout stays the same. `-q`/`--quiet` prints only results and errors. `--verbose` prints more detail, such as the files `ifc` writes (`lint -v` also prints more findings). `--debug` logs every hub request with its status and duration, and includes `--verbose`. `--quiet` cannot be combined with the other two.
 
 ---
 
@@ -258,6 +260,7 @@ ifc push --non-interactive --json > result.json
 | `IFC_TOKEN` | Access token used for every hub request, in place of the stored login. |
 | `IFC_HUB_URL` | Hub base URL (default `https://ifc7.dev`; the API is at `<IFC_HUB_URL>/api/v0/`). Refs in `ifc.yaml` keep their canonical host. |
 | `IFC_TIMEOUT` / `IFC_RETRIES` | Same as `--timeout` / `--retries`; the flag wins. |
+| `IFC_DEBUG` | `1` or `true` is the same as `--debug`; the flag wins. |
 | `CI` | `true` or `1` turns on `--non-interactive`. |
 | `NO_COLOR` / `CLICOLOR_FORCE=1` | Turn colored output off / force it on. |
 
@@ -278,7 +281,7 @@ Every command exits with one of these codes, so a pipeline can tell "retry later
 
 These codes are stable: a code keeps its meaning in later releases. New codes may be added, so treat any non-zero code you do not recognize as a failure.
 
-After an error, `ifc` prints a hint on the next line when there is a clear next step, such as `Run 'ifc login', or set IFC_TOKEN.` A crash prints `internal error` with a link for reporting it and exits 6; run the command again with `--verbose`, where it has that flag, to include the stack trace.
+After an error, `ifc` prints a hint on the next line when there is a clear next step, such as `Run 'ifc login', or set IFC_TOKEN.` A crash prints `internal error` with a link for reporting it and exits 6; run the command again with `--verbose`, where it has that flag, or `--debug` to include the stack trace.
 
 ---
 

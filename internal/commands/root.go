@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -17,7 +19,11 @@ import (
 	"github.com/ifc7/ifc/internal/ui"
 )
 
-const verboseFlag = "verbose"
+const (
+	verboseFlag = "verbose"
+	quietFlag   = "quiet"
+	debugFlag   = "debug"
+)
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
@@ -43,9 +49,53 @@ Build Time: %s`,
 	PersistentPreRunE: beforeEachCommand,
 }
 
-func configureLogging(cmd *cobra.Command) {
+// resolveDebug picks whether hub requests are logged: the --debug flag when it was
+// given, otherwise $IFC_DEBUG, otherwise off.
+func resolveDebug(flagSet, flag bool, env string) (bool, error) {
+	if flagSet {
+		return flag, nil
+	}
+	env = strings.TrimSpace(env)
+	if env == "" {
+		return false, nil
+	}
+	on, err := strconv.ParseBool(env)
+	if err != nil {
+		return false, fmt.Errorf("invalid %s %q: want 1 or 0", internal.EnvDebug, env)
+	}
+	return on, nil
+}
+
+// debugRequested is resolveDebug for cmd's flags and environment. --quiet turns debug off.
+func debugRequested(cmd *cobra.Command) (bool, error) {
+	var set, value bool
+	if f := cmd.Flags().Lookup(debugFlag); f != nil {
+		set, value = f.Changed, f.Value.String() == "true"
+	}
+	on, err := resolveDebug(set, value, os.Getenv(internal.EnvDebug))
+	return on && !ui.Quiet, err
+}
+
+// quietConflict rejects --quiet together with a flag that asks for more output,
+// including the local --verbose of lint and compare.
+func quietConflict(cmd *cobra.Command) error {
+	if !ui.Quiet {
+		return nil
+	}
+	for _, name := range []string{verboseFlag, debugFlag} {
+		if f := cmd.Flags().Lookup(name); f != nil && f.Value.String() == "true" {
+			return fmt.Errorf("--%s cannot be used with --%s", quietFlag, name)
+		}
+	}
+	return nil
+}
+
+func configureLogging(cmd *cobra.Command, debug bool) {
 	level := slog.LevelInfo
-	if isVerbose(cmd) {
+	switch {
+	case ui.Quiet:
+		level = slog.LevelError
+	case debug || isVerbose(cmd):
 		level = slog.LevelDebug
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level})))
@@ -71,9 +121,18 @@ func Execute() {
 	os.Exit(code)
 }
 
-// beforeEachCommand sets up logging (--verbose) and reads the network settings shared by every command.
+// beforeEachCommand sets up logging (--quiet, --verbose, --debug) and reads the network
+// settings shared by every command.
 func beforeEachCommand(cmd *cobra.Command, args []string) error {
-	configureLogging(cmd)
+	if err := quietConflict(cmd); err != nil {
+		return &UsageError{Err: err}
+	}
+	debug, err := debugRequested(cmd)
+	if err != nil {
+		return &UsageError{Err: err}
+	}
+	configureLogging(cmd, debug)
+	httpx.LogRequests = debug
 	if err := applyRetries(cmd, args); err != nil {
 		return &UsageError{Err: err}
 	}
@@ -123,7 +182,12 @@ func init() {
 		"never prompt; fail where input is needed (implied when CI=true or stdin is not a terminal)")
 	rootCmd.PersistentFlags().BoolVar(&ui.NoColor, "no-color", false,
 		"disable colored output (also NO_COLOR=1 or TERM=dumb)")
-	rootCmd.PersistentFlags().Bool(verboseFlag, false, "enable verbose debug logging to stderr")
+	rootCmd.PersistentFlags().BoolVarP(&ui.Quiet, quietFlag, "q", false,
+		"print only results and errors; hide messages and warnings")
+	rootCmd.PersistentFlags().Bool(verboseFlag, false,
+		"print more detail to stderr, such as the files ifc writes")
+	rootCmd.PersistentFlags().Bool(debugFlag, false,
+		"log every hub request to stderr, with status and duration; includes --verbose (env IFC_DEBUG)")
 	rootCmd.PersistentFlags().Duration(timeoutFlag, 0,
 		"stop the command after this long, e.g. 90s or 5m; 0 means no limit (env IFC_TIMEOUT)")
 	rootCmd.PersistentFlags().Int(retriesFlag, httpx.DefaultRetries,
