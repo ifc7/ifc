@@ -22,9 +22,9 @@ Arguments:
 Both documents must share the same interface type (OpenAPI or JSON Schema).
 File paths work even without an ifc.yaml project.
 
-Prints plugin id and breaking=true/false. Use --verbose to print the plugin's
-raw change report. Exit status is non-zero only when a plugin fails or input is
-invalid; breaking changes do not fail the command.
+Prints plugin id and breaking=true/false. Use --changes to list every change.
+Exit status is non-zero only when a plugin fails or input is invalid; breaking
+changes do not fail the command.
 `,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -40,6 +40,9 @@ invalid; breaking changes do not fail the command.
 				return fmt.Errorf("after: %w", err)
 			}
 		}
+		if compareVerbose {
+			ui.Fwarnln(cmd.ErrOrStderr(), "compare --verbose is deprecated; use --changes")
+		}
 		result, err := project.CompareFiles(before, after)
 		if err != nil {
 			return err
@@ -48,16 +51,19 @@ invalid; breaking changes do not fail the command.
 		fmt.Printf("%s %s\n", ui.KeyHints("after:   "), result.After)
 		fmt.Printf("%s %s\n", ui.KeyHints("plugin:  "), result.PluginID)
 		fmt.Printf("%s %s\n", ui.KeyHints("breaking:"), ui.FormatBreaking(result.Output.Breaking))
-		if compareVerbose && result.Output.Raw != "" {
+		if (compareChanges || compareVerbose) && result.Output.Raw != "" {
 			fmt.Printf("\n%s", result.Output.Raw)
 		}
 		return nil
 	},
 }
 
-var compareVerbose bool
+var compareChanges, compareVerbose bool
 
 func init() {
-	compareCmd.Flags().BoolVarP(&compareVerbose, "verbose", "v", false, "print the plugin raw change report")
+	compareCmd.Flags().BoolVar(&compareChanges, "changes", false, "list every change")
+	// The old name of --changes, kept for scripts.
+	compareCmd.Flags().BoolVarP(&compareVerbose, "verbose", "v", false, "list every change")
+	_ = compareCmd.Flags().MarkHidden("verbose")
 	rootCmd.AddCommand(compareCmd)
 }

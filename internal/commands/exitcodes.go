@@ -318,8 +318,13 @@ func hasVerboseFlag(cmd *cobra.Command) bool {
 	return cmd != nil && cmd.Flags().Lookup("verbose") != nil
 }
 
-// verboseRequested reports whether --verbose was given to cmd.
+// verboseRequested reports whether --verbose was given to cmd, or debug is on.
 func verboseRequested(cmd *cobra.Command) bool {
+	if cmd != nil {
+		if debug, err := debugRequested(cmd); err == nil && debug {
+			return true
+		}
+	}
 	if !hasVerboseFlag(cmd) {
 		return false
 	}

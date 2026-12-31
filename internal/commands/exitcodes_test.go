@@ -285,6 +285,64 @@ func TestExitStatusEndToEnd(t *testing.T) {
 	})
 }
 
+// --quiet cannot be combined with a flag that asks for more output.
+func TestExitStatusQuietConflicts(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"status", "-q", "--verbose"}, "--quiet cannot be used with --verbose"},
+		{[]string{"status", "--quiet", "--debug"}, "--quiet cannot be used with --debug"},
+		{[]string{"lint", "-q", "-v"}, "--quiet cannot be used with --verbose"},
+		{[]string{"compare", "-q", "--verbose", "a.yaml", "b.yaml"}, "--quiet cannot be used with --verbose"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			statusProject(t)
+			code, stderr := runExit(t, tc.args...)
+			wantStatus(t, code, stderr, ExitUsage, "Error: "+tc.want, "--help' for usage.")
+		})
+	}
+	for name, args := range map[string][]string{
+		"--debug=false": {"status", "-q", "--debug=false"},
+		"IFC_DEBUG=1":   {"status", "-q"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			statusProject(t)
+			t.Setenv(internal.EnvDebug, "1")
+			code, stderr := runExit(t, args...)
+			wantStatus(t, code, stderr, ExitOK)
+		})
+	}
+}
+
+func TestExitStatusBadDebugEnv(t *testing.T) {
+	statusProject(t)
+	t.Setenv(internal.EnvDebug, "maybe")
+	code, stderr := runExit(t, "status")
+	wantStatus(t, code, stderr, ExitUsage, `Error: invalid IFC_DEBUG "maybe": want 1 or 0`)
+}
+
+// --debug and IFC_DEBUG show the stack trace of a crash, as --verbose does.
+func TestExitStatusPanicWithDebug(t *testing.T) {
+	addPanicCommand(t)
+	for name, tc := range map[string]struct {
+		env  string
+		args []string
+	}{
+		"flag": {args: []string{"test-panic", "--debug"}},
+		"env":  {env: "1", args: []string{"test-panic"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(internal.EnvDebug, tc.env)
+			code, stderr := runExit(t, tc.args...)
+			wantStatus(t, code, stderr, ExitInternal, "goroutine ")
+			if strings.Contains(stderr, "Run the command again with --verbose") {
+				t.Errorf("suggests --verbose:\n%s", stderr)
+			}
+		})
+	}
+}
+
 // addPanicCommand adds a hidden command that panics, with a local --verbose flag.
 func addPanicCommand(t *testing.T) {
 	t.Helper()
