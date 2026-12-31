@@ -26,6 +26,11 @@ Does not push to the hub; run ifc push afterward. Does not take arguments.
 `,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		unlock, err := lockProject()
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		proj, err := project.Load()
 		if err != nil {
 			return fmt.Errorf("error loading project config: %w", err)
@@ -47,7 +52,7 @@ Does not push to the hub; run ifc push afterward. Does not take arguments.
 		if err != nil {
 			return err
 		}
-		err = proj.Write()
+		err = saveProject(proj)
 		if err != nil {
 			return fmt.Errorf("error writing project changes: %w", err)
 		}

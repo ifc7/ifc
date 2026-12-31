@@ -35,6 +35,7 @@ type fakeHub struct {
 	created    []client.CreateRevisionRequest
 	forbidPush map[string]bool // interface ids whose revision POST returns 403
 	rejectAll  bool            // every request returns 401
+	statusAll  int             // when set, every request returns this status
 	requested  []string        // "METHOD path" of every request
 	nextID     int
 	// policies are the effective policies by interface id; an interface without one gets 404.
@@ -107,6 +108,10 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.requested = append(h.requested, r.Method+" "+r.URL.Path)
+	if h.statusAll != 0 {
+		writeJSON(w, h.statusAll, map[string]string{"message": http.StatusText(h.statusAll)})
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/r/") && r.Method == http.MethodGet {
 		// The ruleset locator is public and the CLI sends it no credentials.
 		if r.Header.Get("Authorization") != "" {
@@ -229,7 +234,13 @@ func (h *fakeHub) requests() []string {
 // user config dir so no stored login is used.
 func startHub(t *testing.T, hub *fakeHub) {
 	t.Helper()
-	srv := httptest.NewServer(hub)
+	startHubHandler(t, hub)
+}
+
+// startHubHandler is startHub for any handler, such as a fakeHub wrapped to fail.
+func startHubHandler(t *testing.T, h http.Handler) {
+	t.Helper()
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	t.Setenv(internal.EnvHubURL, srv.URL)
 	t.Setenv(internal.EnvToken, testToken)
@@ -268,6 +279,7 @@ func runIfc(t *testing.T, args ...string) (stdout, stderr string, err error) {
 		os.Stdout, os.Stderr = origOut, origErr
 	}()
 
+	prepareCommands(rootCmd)
 	rootCmd.SetArgs(args)
 	err = rootCmd.ExecuteContext(t.Context())
 	return readCapture(t, outFile), readCapture(t, errFile), err
@@ -385,7 +397,7 @@ func TestCIFlow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("commit: %v\n%s", err, stderr)
 		}
-		if !strings.Contains(stderr, `Skipping "new-api": no ref in ifc.yaml. Run 'ifc push' interactively once to create it.`) {
+		if !strings.Contains(stderr, `Skipping "new-api": not committed yet. Run 'ifc commit' interactively once to add it.`) {
 			t.Fatalf("commit did not warn about new-api on stderr:\n%s", stderr)
 		}
 		stdout, stderr, err := runIfc(t, "push", "--non-interactive", "--json")

@@ -36,12 +36,8 @@ go to stderr. Exits 0 only if every interface not skipped was pushed or up to da
 			return err
 		}
 		// In JSON mode stdout carries only the report.
-		messageOut := cmd.OutOrStdout()
-		if asJSON {
-			messageOut = cmd.ErrOrStderr()
-		}
 		report, pushErr := runPush(cmd, args)
-		ui.FprintMessages(messageOut, report.Messages)
+		ui.FprintMessages(cmd.ErrOrStderr(), report.Messages)
 		if asJSON {
 			if err := writePushReport(cmd.OutOrStdout(), report); err != nil {
 				return err
@@ -53,6 +49,11 @@ go to stderr. Exits 0 only if every interface not skipped was pushed or up to da
 
 // runPush loads the project, pushes and persists the result. The report is never nil.
 func runPush(cmd *cobra.Command, args []string) (*project.PushReport, error) {
+	unlock, err := lockProject()
+	if err != nil {
+		return project.NewPushReport(), err
+	}
+	defer unlock()
 	proj, err := project.Load()
 	if err != nil {
 		return project.NewPushReport(), fmt.Errorf("error loading project config: %w", err)
@@ -64,9 +65,9 @@ func runPush(cmd *cobra.Command, args []string) (*project.PushReport, error) {
 	report, pushErr := proj.Push(cmd.Context(), params)
 	// Persist any successful updates even if a later interface failed.
 	// Otherwise the next push retries work that already landed on the server.
-	if writeErr := proj.Write(); writeErr != nil {
+	if writeErr := saveProject(proj); writeErr != nil {
 		if pushErr != nil {
-			return report, fmt.Errorf("error pushing interfaces: %w (also failed to write project changes: %v)", pushErr, writeErr)
+			return report, fmt.Errorf("error pushing interfaces: %w (also failed to write project changes: %w)", pushErr, writeErr)
 		}
 		return report, fmt.Errorf("error writing project changes: %w", writeErr)
 	}

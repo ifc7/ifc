@@ -3,13 +3,17 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/ifc7/ifc/internal"
+	"github.com/ifc7/ifc/internal/httpx"
+	"github.com/ifc7/ifc/internal/pkg/httperr"
 	"github.com/ifc7/ifc/internal/ui"
 )
 
@@ -63,7 +67,7 @@ func NewCredentialsService(opts ...CredentialsServiceOptions) (*CredentialsServi
 		client.credentialStore = store
 	}
 	var clientOpts []ClientOption
-	clientOpts = append(clientOpts, WithRequestEditorFn(client.clientHeaderEditor()))
+	clientOpts = append(clientOpts, WithHTTPClient(httpx.NewClient()), WithRequestEditorFn(client.clientHeaderEditor()))
 	clientWithResponses, err := NewClientWithResponses(client.deviceFlowHost, clientOpts...)
 	if err != nil {
 		return nil, err
@@ -97,13 +101,12 @@ func (s *CredentialsService) Login(ctx context.Context) error {
 		return fmt.Errorf("no verification uri present")
 	}
 
-	fmt.Println()
-	fmt.Println(ui.ScreenTitle("Login"))
-	fmt.Println(ui.Section("Open this URL in your browser:"))
-	fmt.Println(ui.Apply(ui.Primary, *codes.VerificationUriComplete))
-	fmt.Println()
-	fmt.Println(ui.Field("Code", ui.Apply(ui.Emphasis, codes.UserCode)))
-	fmt.Println()
+	w := os.Stderr // for a person to act on; stdout is for results
+	_, _ = fmt.Fprintf(w, "\n%s\n%s\n%s\n\n%s %s\n\n",
+		ui.ScreenTitleTo(w, "Login"),
+		ui.ApplyTo(w, ui.Label, "Open this URL in your browser:"),
+		ui.ApplyTo(w, ui.Primary, *codes.VerificationUriComplete),
+		ui.ApplyTo(w, ui.Label, "Code:"), ui.ApplyTo(w, ui.Emphasis, codes.UserCode))
 
 	stopSpinner := ui.StartSpinner("Waiting for authorization...")
 	tokens, err := s.pollForTokens(ctx, codes.DeviceCode, codes.Interval)
@@ -119,15 +122,39 @@ func (s *CredentialsService) Login(ctx context.Context) error {
 	return nil
 }
 
+// ErrLoginRequired means the saved login cannot be used and the user must run ifc
+// login again (or set IFC_TOKEN).
+var ErrLoginRequired = errors.New("login required")
+
+// RefreshError is a token refresh the identity provider refused. It wraps an
+// httperr.StatusError, and ErrLoginRequired when the refresh token itself was
+// rejected (HTTP 400, 401 or 403; OAuth 2 answers an expired or revoked token
+// with 400 invalid_grant).
+type RefreshError struct {
+	msg        string
+	StatusCode int
+}
+
+func (e *RefreshError) Error() string { return e.msg }
+
+func (e *RefreshError) Unwrap() []error {
+	errs := []error{httperr.Status(e.StatusCode)}
+	switch e.StatusCode {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+		errs = append(errs, ErrLoginRequired)
+	}
+	return errs
+}
+
 // RefreshTokens exchanges a refresh token for new access tokens via Cognito.
 func (s *CredentialsService) RefreshTokens(ctx context.Context) error {
 	if s.Credentials == nil {
-		return fmt.Errorf("credentials not set")
+		return fmt.Errorf("credentials not set: %w", ErrLoginRequired)
 	}
 	if s.Credentials.RefreshToken == nil {
-		return fmt.Errorf("no refresh token present")
+		return fmt.Errorf("no refresh token present: %w", ErrLoginRequired)
 	}
-	refreshClient, err := NewClientWithResponses(s.cognitoHost, WithRequestEditorFn(s.clientHeaderEditor()))
+	refreshClient, err := NewClientWithResponses(s.cognitoHost, WithHTTPClient(httpx.NewClient()), WithRequestEditorFn(s.clientHeaderEditor()))
 	if err != nil {
 		return fmt.Errorf("creating refresh client: %w", err)
 	}
@@ -149,7 +176,7 @@ func (s *CredentialsService) RefreshTokens(ctx context.Context) error {
 				status += fmt.Sprintf(", description=%s", *response.JSONDefault.ErrorDescription)
 			}
 		}
-		return fmt.Errorf("%s: %s", status, response.Body)
+		return &RefreshError{msg: fmt.Sprintf("%s: %s", status, response.Body), StatusCode: response.StatusCode()}
 	}
 
 	tokenResponse := AccessTokenResponse{}

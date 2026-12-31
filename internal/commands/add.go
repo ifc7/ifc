@@ -32,6 +32,11 @@ into the manifest.
 	},
 
 	RunE: func(cmd *cobra.Command, args []string) error {
+		unlock, err := lockProject()
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		proj, err := project.Load()
 		if err != nil {
 			return fmt.Errorf("error loading project config: %w", err)
@@ -44,7 +49,7 @@ into the manifest.
 		if err != nil {
 			return fmt.Errorf("error adding locally owned interface: %w", err)
 		}
-		err = proj.Write()
+		err = saveProject(proj)
 		if err != nil {
 			return fmt.Errorf("error writing project changes: %w", err)
 		}

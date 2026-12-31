@@ -22,10 +22,20 @@ type NewInterface struct {
 	Type          client.InterfaceType
 }
 
+// promptOutput is the stream that prompts are drawn on: stderr, so that they stay
+// out of a redirected stdout. When only stdout is a terminal it is stdout, or the
+// user would wait at a prompt they cannot see.
+func promptOutput() *os.File {
+	if !ui.IsTerminal(os.Stderr) && ui.IsTerminal(os.Stdout) {
+		return os.Stdout
+	}
+	return os.Stderr
+}
+
 func PromptNewInterfaceCommit(ctx context.Context, name string, ifaceType client.InterfaceType) (NewInterface, error) {
 	_ = ctx
 	model := newNewInterfaceCommitModel(name, ifaceType)
-	program := tea.NewProgram(model)
+	program := tea.NewProgram(model, tea.WithOutput(promptOutput()))
 	finalModel, err := program.Run()
 	if err != nil {
 		return NewInterface{}, fmt.Errorf("failed to start TUI: %w", err)
@@ -52,7 +62,7 @@ type NewRevision struct {
 func PromptNewRevisionCommit(ctx context.Context, name string) (NewRevision, error) {
 	_ = ctx
 	model := newNewRevisionCommitModel(name)
-	program := tea.NewProgram(model)
+	program := tea.NewProgram(model, tea.WithOutput(promptOutput()))
 	finalModel, err := program.Run()
 	if err != nil {
 		return NewRevision{}, fmt.Errorf("failed to start TUI: %w", err)
@@ -81,7 +91,7 @@ func PromptInterfaceOwner(ctx context.Context, interfaceName string, options []I
 		return InterfaceOwnerOption{}, fmt.Errorf("no owner options available")
 	}
 	model := newInterfaceOwnerModel(interfaceName, options)
-	program := tea.NewProgram(model)
+	program := tea.NewProgram(model, tea.WithOutput(promptOutput()))
 	finalModel, err := program.Run()
 	if err != nil {
 		return InterfaceOwnerOption{}, fmt.Errorf("failed to start TUI: %w", err)
@@ -526,7 +536,7 @@ type InterfaceRevisionUpdate struct {
 
 func RunBubbleTeaPushChangesTui(changes []InterfaceChange) ([]InterfaceRevisionUpdate, bool, error) {
 	model := newPushChangesModel(changes)
-	program := tea.NewProgram(model)
+	program := tea.NewProgram(model, tea.WithOutput(promptOutput()))
 	finalModel, err := program.Run()
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to start TUI: %w", err)
@@ -809,6 +819,7 @@ func PromptScanAdd(ctx context.Context, candidates []ScanCandidate) ([]ScanSelec
 	model := newScanAddModel(candidates)
 	program := tea.NewProgram(
 		model,
+		tea.WithOutput(promptOutput()),
 		tea.WithAltScreen(),
 		tea.WithInputTTY(),
 		tea.WithoutBracketedPaste(),

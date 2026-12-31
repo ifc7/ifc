@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ifc7/ifc/internal/httpx"
 	"github.com/ifc7/ifc/internal/pkg/fileio"
 	"github.com/ifc7/ifc/internal/project"
 	"github.com/ifc7/ifc/internal/ui"
@@ -17,9 +17,6 @@ import (
 	"github.com/ifc7/ifc/pkg/governance/policy"
 	"github.com/ifc7/ifc/pkg/plugins/contract"
 )
-
-// exitGateFailed is the exit status when a governance gate blocks.
-const exitGateFailed = 2
 
 var lintCmd = &cobra.Command{
 	Use:   "lint [name|path|-]...",
@@ -55,8 +52,10 @@ Gates from flags: --fail-on, --min-score, --breaking and --new-only add one bloc
 named "cli", with or without a hub policy.
 
 Exit status: 0 when every interface was linted and no blocking gate failed (with --strict,
-no gate failed at all), 2 when a gate blocked, 1 for any other error. Without gates a low
-score does not fail the command.
+no gate failed at all), 3 when a gate blocked. When an interface could not be linted, 4 if
+every such failure was an authentication error, 5 if every one was a hub outage, 6 if ifc
+crashed on any of them, otherwise 1.
+See ifc --help for the full table. Without gates a low score does not fail the command.
 
 With --json, prints one JSON document to stdout, even on failure:
   {"passed", "interfaces": [{"name", "ref", "path", "policy", "baseline", "pluginId",
@@ -97,13 +96,10 @@ func runLint(cmd *cobra.Command, args []string) error {
 	}
 	opts, err := f.checkOptions(cmd)
 	if err != nil {
-		return err
+		return &UsageError{Err: err}
 	}
 	out := cmd.OutOrStdout()
-	messages := out
-	if f.asJSON {
-		messages = cmd.ErrOrStderr()
-	}
+	messages := cmd.ErrOrStderr()
 
 	reports, runErr := checkAll(cmd, args, opts)
 	passed := runErr == nil
@@ -134,17 +130,24 @@ func runLint(cmd *cobra.Command, args []string) error {
 		return runErr
 	}
 	var failed []string
+	var errs []error
 	for _, r := range reports {
 		if r.Error != "" {
-			_, _ = fmt.Fprintln(messages, ui.Apply(ui.Error, fmt.Sprintf("%s: %s", r.Path, r.Error)))
+			_, _ = fmt.Fprintln(messages, ui.ApplyTo(messages, ui.Error, fmt.Sprintf("%s: %s", r.Path, r.Error)))
 			failed = append(failed, r.Path)
+			errs = append(errs, r.Err())
 		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("lint failed for %s", strings.Join(failed, ", "))
+		// Exit 4 or 5 only when every failure has that cause, so a retry or a new
+		// login is suggested only when it would fix them all. Any crash exits 6.
+		return &ExitError{
+			Code: commonExitCode(errs),
+			Err:  &summaryError{msg: fmt.Sprintf("lint failed for %s", strings.Join(failed, ", ")), errs: errs},
+		}
 	}
 	if blocked {
-		return &ExitError{Code: exitGateFailed, Err: project.ErrGateBlocked}
+		return &ExitError{Code: ExitPolicy, Err: project.ErrGateBlocked}
 	}
 	return nil
 }
@@ -182,7 +185,7 @@ func checkAll(cmd *cobra.Command, args []string, opts project.CheckOptions) ([]*
 	local := check.Policy{}
 	source := project.PolicyDefault
 	if opts.Ruleset != "" {
-		if local, err = project.LocalRuleset(ctx, opts.Ruleset, http.DefaultClient); err != nil {
+		if local, err = project.LocalRuleset(ctx, opts.Ruleset, httpx.NewClient()); err != nil {
 			return nil, err
 		}
 		source = project.PolicyLocal
@@ -279,9 +282,9 @@ func printCheck(w io.Writer, r *project.CheckReport, verbose bool) {
 	if o := res.Outcome; o != nil {
 		_, _ = fmt.Fprintf(w, "  %s\n", ui.KeyHints(fmt.Sprintf("gates (%s):", o.Stage)))
 		for _, g := range o.Gates {
-			mark, style := "✓", ui.Success
+			mark, style := ui.OKMark(w), ui.Success
 			if !g.Passed {
-				mark, style = "✗", ui.Error
+				mark, style = ui.FailMark(w), ui.Error
 				if g.Enforcement != policy.EnforcementBlocking {
 					style = ui.Warning
 				}
@@ -294,7 +297,7 @@ func printCheck(w io.Writer, r *project.CheckReport, verbose bool) {
 			if len(reasons) > 0 {
 				line += ": " + strings.Join(reasons, "; ")
 			}
-			_, _ = fmt.Fprintf(w, "    %s\n", ui.Apply(style, line))
+			_, _ = fmt.Fprintf(w, "    %s\n", ui.ApplyTo(w, style, line))
 		}
 	}
 	if verbose {
