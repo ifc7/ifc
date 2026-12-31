@@ -2,7 +2,6 @@ package project
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/ifc7/ifc/internal/client"
@@ -103,6 +102,10 @@ func (p *Project) ResolveComparePath(target string) (string, error) {
 }
 
 func (p *Project) resolveSpecPath(target string) (string, error) {
+	// "-" is standard input, not a name or a path. A file named "-" is "./-".
+	if fileio.IsStdin(target) {
+		return target, nil
+	}
 	for _, own := range p.config.Own {
 		if own.Name == target {
 			if own.Path == "" {
@@ -121,8 +124,9 @@ func (p *Project) resolveSpecPath(target string) (string, error) {
 	return "", fmt.Errorf("unknown interface or file %q", target)
 }
 
+// readSpecFile reads a specification file, or standard input when path is "-".
 func readSpecFile(path string) ([]byte, client.InterfaceType, contract.FileFormat, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := fileio.ReadInput(path)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("read %s: %w", path, err)
 	}

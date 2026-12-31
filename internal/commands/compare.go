@@ -16,8 +16,10 @@ var compareCmd = &cobra.Command{
 Run the default change-detector plugin between two specifications.
 
 Arguments:
-  before  Owned interface name or file path (baseline)
-  after   Owned interface name or file path (candidate)
+  before  Owned interface name or file path (baseline), or - for standard input
+  after   Owned interface name or file path (candidate), or - for standard input
+
+Only one side can be -: standard input is read once. A file named "-" is "./-".
 
 Both documents must share the same interface type (OpenAPI or JSON Schema).
 File paths work even without an ifc.yaml project.
@@ -28,6 +30,9 @@ invalid; breaking changes do not fail the command.
 `,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := atMostOneStdin(args[0], args[1]); err != nil {
+			return err
+		}
 		before := args[0]
 		after := args[1]
 		if proj, err := project.Load(); err == nil {

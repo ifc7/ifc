@@ -8,21 +8,26 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ifc7/ifc/internal/pkg/fileio"
 	"github.com/ifc7/ifc/internal/project"
 	"github.com/ifc7/ifc/internal/ui"
 	"github.com/ifc7/ifc/pkg/plugins/contract"
 )
 
 var generateCmd = &cobra.Command{
-	Use:   "generate <name|path>",
+	Use:   "generate <name|path|->",
 	Short: "Generate an SDK from an interface specification",
 	Long: `
 Generate SDK code from an OpenAPI specification with the default generator plugin, the
 same one the hub uses for published SDKs.
 
 Arguments:
-  name|path  Owned interface name from ifc.yaml, or a file path
+  name|path  Owned interface name from ifc.yaml, or a file path, or - for
+             standard input (a file named "-" is "./-")
              File paths work even without an ifc.yaml project
+
+The output directory is gen/<spec file name>, or gen for standard input, which has
+no file name. Change it with --out.
 
 Go (the only language so far) writes three files to the output directory:
   types.gen.go   models for the specification's schemas
@@ -63,8 +68,7 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 	}
 	outDir := f.out
 	if outDir == "" {
-		base := strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
-		outDir = filepath.Join("gen", base)
+		outDir = defaultOutDir(target)
 	}
 	res, err := project.GenerateFile(target, project.GenerateOptions{
 		Language: lang,
@@ -98,6 +102,15 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// defaultOutDir is gen/<spec file name>, or gen for standard input, which has no name.
+func defaultOutDir(target string) string {
+	if fileio.IsStdin(target) {
+		return "gen"
+	}
+	base := strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
+	return filepath.Join("gen", base)
+}
+
 func sdkLanguage(s string) (contract.SdkLanguage, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "go", "golang":
@@ -110,7 +123,7 @@ func sdkLanguage(s string) (contract.SdkLanguage, error) {
 func init() {
 	f := generateCmd.Flags()
 	f.StringVar(&generateOpts.lang, "lang", "go", "SDK language: go")
-	f.StringVarP(&generateOpts.out, "out", "o", "", "output directory (default gen/<spec file name>)")
+	f.StringVarP(&generateOpts.out, "out", "o", "", "output directory (default gen/<spec file name>, or gen for -)")
 	f.StringVar(&generateOpts.module, "module", "", "Go module path; writes a go.mod when set")
 	f.StringVar(&generateOpts.pkg, "package", "", "Go package name (default from the output directory)")
 	f.StringVar(&generateOpts.version, "version", "", "version recorded in the generated code (default v0.0.0)")
