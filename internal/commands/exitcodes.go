@@ -39,6 +39,8 @@ const (
 	ExitUnavailable = 5
 	// ExitInternal means ifc itself failed: a recovered panic, which is a bug.
 	ExitInternal = 6
+	// ExitPartial means the command completed with one or more interfaces skipped.
+	ExitPartial = 7
 	// ExitInterrupted means Ctrl-C or SIGTERM stopped the command: 128 + SIGINT, as shells report it.
 	ExitInterrupted = 130
 )
@@ -60,6 +62,7 @@ var exitStatuses = []exitStatus{
 	{ExitAuth, "Authentication or permission", "Not logged in, login expired, IFC_TOKEN rejected, HTTP 401 or 403"},
 	{ExitUnavailable, "Hub unavailable", "Connection failure, timeout, HTTP 429 or 5xx"},
 	{ExitInternal, "Internal error", "A crash, which is a bug in ifc"},
+	{ExitPartial, "Partial completion", "Push skipped one or more interfaces"},
 	{ExitInterrupted, "Interrupted", "Ctrl-C or SIGTERM stopped the command"},
 }
 

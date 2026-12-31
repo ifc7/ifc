@@ -39,6 +39,7 @@ func TestExitStatusValues(t *testing.T) {
 		{"ExitAuth", ExitAuth, 4},
 		{"ExitUnavailable", ExitUnavailable, 5},
 		{"ExitInternal", ExitInternal, 6},
+		{"ExitPartial", ExitPartial, 7},
 		{"ExitInterrupted", ExitInterrupted, 130},
 	} {
 		if tt.got != tt.want {
